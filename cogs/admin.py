@@ -20,6 +20,30 @@ COG_DISPLAY = {
 }
 
 
+def _add_field_chunked(embed: discord.Embed, name: str, lines: list[str]) -> None:
+    """Splits a line list across multiple embed fields to stay under Discord's
+    1024-character field value limit.  The Music category easily hits this
+    with 9 hybrid commands + 3 manual slash entries.  Continuation fields use
+    a zero-width space as the name so the category label only renders once."""
+    LIMIT = 1024
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    current_len = 0
+    for line in lines:
+        needed = len(line) + (1 if current else 0)  # +1 for the joining newline
+        if current_len + needed > LIMIT:
+            chunks.append(current)
+            current = [line]
+            current_len = len(line)
+        else:
+            current.append(line)
+            current_len += needed
+    if current:
+        chunks.append(current)
+    for i, chunk in enumerate(chunks):
+        embed.add_field(name=name if i == 0 else "\u200b", value="\n".join(chunk), inline=False)
+
+
 class AdminCog(commands.Cog, name="AdminCog"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -53,9 +77,9 @@ class AdminCog(commands.Cog, name="AdminCog"):
         order = ["🎵 Music", "🏆 Leaderboards", "🔗 Invites & Growth", "⚙️ Server Configuration", "🛠️ Admin & Testing", "📦 Other"]
         for label in order:
             if label in by_category and by_category[label]:
-                embed.add_field(name=label, value="\n".join(sorted(set(by_category[label]))), inline=False)
+                _add_field_chunked(embed, label, sorted(set(by_category[label])))
         for label in sorted(by_category.keys() - set(order)):
-            embed.add_field(name=label, value="\n".join(sorted(set(by_category[label]))), inline=False)
+            _add_field_chunked(embed, label, sorted(set(by_category[label])))
 
         themed_footer(embed, self.bot, "Help Directory")
         return embed
