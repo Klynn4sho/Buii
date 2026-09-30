@@ -4,15 +4,15 @@
    ========================================================= */
 
 :root {
-    --bg: #f4f1ec;
-    --surface: #fffdfa;
-    --surface2: #f0ece5;
-    --text: #171717;
-    --muted: #858078;
-    --line: #e5dfd7;
-    --accent: #ff5b22;
-    --accent-soft: rgba(255, 91, 34, .10);
-    --ink: #ffffff;
+    --bg: #000000;
+    --surface: #151515;
+    --surface2: #3a3a3a;
+    --text: #ffffff;
+    --muted: #888888;
+    --line: #252525;
+    --accent: #ffffff;
+    --accent-soft: rgba(255,255,255,.09);
+    --ink: #000;
 
     --radius: 20px;
     --sidebar-width: 235px;
@@ -101,16 +101,16 @@
     --ink: #102016;
 }
 
-:root[data-theme="amoled"] {
-    --bg: #000000;
-    --surface: #080808;
-    --surface2: #151515;
-    --text: #ffffff;
-    --muted: #888888;
-    --line: #252525;
-    --accent: #ffffff;
-    --accent-soft: rgba(255,255,255,.09);
-    --ink: #000;
+:root[data-theme="paper"] {
+    --bg: #f4f1ec;
+    --surface: #fffdfa;
+    --surface2: #f0ece5;
+    --text: #171717;
+    --muted: #858078;
+    --line: #e5dfd7;
+    --accent: #ff5b22;
+    --accent-soft: rgba(255, 91, 34, .10);
+    --ink: #ffffff;
 }
 
 :root[data-theme="rose"] {
@@ -2621,4 +2621,36 @@ p {
 .primary-button:hover {
   background: #C8CBD0;
   box-shadow: 0 0 26px rgba(244, 244, 242, 0.4);
+}
+
+/* Fix BUII logo after login */
+.brand-mark {
+  width: 48px !important;
+  height: 48px !important;
+  min-width: 48px !important;
+  flex: 0 0 48px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: url("./buii-logo.jpg") center / cover no-repeat;
+  color: transparent !important;
+  font-size: 0 !important;
+  box-shadow: 0 0 16px rgba(244, 244, 242, 0.2);
+}
+
+.brand-mark img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+/* Remove underline from logout and dashboard links */
+.topbar a,
+.top-actions a,
+.menu-wrapper a,
+.user-menu a,
+.logout,
+.logout a {
+  text-decoration: none !important;
 }
