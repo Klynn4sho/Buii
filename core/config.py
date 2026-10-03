@@ -7,20 +7,43 @@ env vars the bot needs.
 """
 
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 import discord
 
 # --- Environment ---
-DB_CONNECTION_STRING = os.environ.get("DB_URL")
+def _build_db_connection_string(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    # Supabase requires TLS in production. Keep any user-supplied options,
+    # while adding safe defaults for SSL and slow/dead connection attempts.
+    if "://" not in raw:
+        return raw
+    parts = urlsplit(raw)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.setdefault("sslmode", "require")
+    query.setdefault("connect_timeout", "10")
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+DB_CONNECTION_STRING = _build_db_connection_string(os.environ.get("DB_URL"))
+DB_POOL_MIN = max(1, int(os.environ.get("DB_POOL_MIN", "1")))
+DB_POOL_MAX = max(DB_POOL_MIN, int(os.environ.get("DB_POOL_MAX", "8")))
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
-_bypass_raw = os.environ.get("BYPASS_USER_ID")
-BYPASS_USER_ID = int(_bypass_raw) if _bypass_raw else None
+APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
+_bypass_raw = os.environ.get("BYPASS_USER_ID") if APP_ENV != "production" else None
+try:
+    BYPASS_USER_ID = int(_bypass_raw) if _bypass_raw else None
+except ValueError as exc:
+    raise RuntimeError("BYPASS_USER_ID must be a numeric Discord user ID.") from exc
 
 DEFAULT_PREFIX = os.environ.get("COMMAND_PREFIX", "b,")
 
 SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID")
 SPOTIFY_CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET")
 SPOTIFY_USER_TOKEN = os.environ.get("SPOTIFY_USER_TOKEN")
+SPOTIFY_REFRESH_TOKEN = os.environ.get("SPOTIFY_REFRESH_TOKEN")
 SPOTIFY_PLAYLIST_ID = os.environ.get("SPOTIFY_PLAYLIST_ID")
 
 # --- Discord embed palette ---
@@ -32,10 +55,10 @@ COLOR_ACCENT = discord.Color(0x2BC7C4)
 
 # --- matplotlib graph palette ---
 GRAPH_BG = "#2B2D31"
-GRAPH_GRID = "#3B3D44"
+GRAPH_GRID = "#24545A"
 GRAPH_TEXT = "#DBDEE1"
-GRAPH_ACCENT = "#5865F2"
-GRAPH_FILL = "#5865F2"
+GRAPH_ACCENT = "#2DD4BF"
+GRAPH_FILL = "#2DD4BF"
 
 # --- Behavior constants ---
 RATING_WINDOW_HOURS = 12  # how long a song stays open for voting before auto-closing

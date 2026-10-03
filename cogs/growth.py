@@ -4,17 +4,21 @@ new accounts, the live auto-refreshing dashboard panel, growth graphs,
 inviter leaderboard, and the guild config commands (log channel, alert
 role, mod role, prefix).
 
-Every response here is a Components V2 layout, not an embed. Per the
-project's rule (core/components.py), a bordered Container is used only
-where interactive buttons/selects are attached (the dashboard panel, the
-graph range picker); everything else — including the risk-tier join
-alerts — is borderless TextDisplay content. The risk color signal isn't
-lost: it survives via the 🚨/⚠️/🟢 status emoji and the 🟥/🟨/🟩 maturity
-bar, which already carried that meaning even inside the old embed.
+Every response here is a Components V2 layout inside a Container (see
+core/components.py). Containers carry NO accent by default; an accent is
+set only for invite content: the join alert and /testjoin use the risk
+tier color (red/yellow/green, matching the 🚨/⚠️/🟢 status and the
+🟥/🟨/🟩 maturity bar), and /leaderboard, /invites, the dashboard and the
+graph picker use the brand color. Config confirmations and errors are
+plain, un-accented containers.
 """
 
+import logging
+
+logger = logging.getLogger(__name__)
 import asyncio
 import io
+import random
 from datetime import datetime, timezone
 
 import discord
@@ -23,9 +27,10 @@ from discord.ext import commands, tasks
 
 from core import database
 from core.checks import has_mod_permission
-from core.components import SimpleLayout, Layout, footer_line
-from core.helpers import make_bar, account_maturity_bar, build_joins_graph_async
-from views.growth_views import DashboardView, GraphView
+from core.components import SimpleLayout, Layout, footer_line, notice
+from core.config import COLOR_BRAND, COLOR_DANGER, COLOR_WARNING, COLOR_SUCCESS
+from core.helpers import make_bar, account_maturity_bar, build_joins_graph_async, create_join_card, create_invite_stats_card
+from views.growth_views import DashboardView, GraphView, JoinAlertView, JoinValueButton, InviteStatsView
 
 
 def _risk_status(account_age_days: int) -> str:
@@ -36,12 +41,21 @@ def _risk_status(account_age_days: int) -> str:
     return "🟢 LOW RISK (Established User)"
 
 
+def _risk_color(account_age_days: int) -> discord.Color:
+    if account_age_days < 7:
+        return COLOR_DANGER
+    elif account_age_days < 30:
+        return COLOR_WARNING
+    return COLOR_SUCCESS
+
+
 class GrowthCog(commands.Cog, name="GrowthCog"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.invites_cache: dict[int, dict[str, int]] = {}
         self.invite_locks: dict[int, asyncio.Lock] = {}
         self._ready_once = False
+        self.member_snapshot_task: asyncio.Task | None = None
 
     async def cog_load(self):
         # Persistent-view registration is purely local dispatch-table
@@ -49,6 +63,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         # so DashboardView()'s placeholder content and GraphView's dummy
         # placeholder file (never actually uploaded) are both safe to use
         # here; only the buttons'/select's custom_ids need to match.
+        self.bot.add_dynamic_items(JoinValueButton)
         self.bot.add_view(DashboardView())
         self.bot.add_view(GraphView(days=30, graph_file=discord.File(
             fp=io.BytesIO(b""), filename="joins_graph.png"
@@ -56,6 +71,61 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
     def cog_unload(self):
         self.panel_refresh_loop.cancel()
+        if self.member_snapshot_task:
+            self.member_snapshot_task.cancel()
+
+    async def snapshot_member(self, member: discord.Member, is_member: bool = True):
+        roles = [role.name for role in member.roles if not role.is_default()]
+        badges = []
+        try:
+            for item in member.public_flags.all():
+                if isinstance(item, tuple):
+                    name, enabled = item
+                    if enabled:
+                        badges.append(str(name).replace("_", " ").title())
+                else:
+                    name = getattr(item, "name", str(item))
+                    badges.append(str(name).replace("_", " ").title())
+        except Exception:
+            logger.debug("Non-fatal exception suppressed", exc_info=True)
+
+        await database.async_upsert_member_snapshot(
+            member.guild.id,
+            member.id,
+            member.name,
+            member.display_name,
+            member.display_avatar.url,
+            member.created_at,
+            member.joined_at,
+            member.premium_since is not None,
+            roles,
+            badges,
+            is_member=is_member,
+        )
+
+    async def member_snapshot_loop(self):
+        while True:
+            try:
+                for guild in self.bot.guilds:
+                    try:
+                        members = [member async for member in guild.fetch_members(limit=None)]
+                    except (discord.Forbidden, discord.HTTPException):
+                        members = guild.members
+                    semaphore = asyncio.Semaphore(20)
+
+                    async def save_one(member):
+                        async with semaphore:
+                            try:
+                                await self.snapshot_member(member)
+                            except (discord.HTTPException, asyncio.TimeoutError) as error:
+                                logger.exception("[growth] operation failed")
+
+                    await asyncio.gather(*(save_one(member) for member in members))
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.exception("[growth] operation failed")
+            await asyncio.sleep(random.uniform(13 * 3600, 24 * 3600))
 
     # ------------------------------------------------------------------
     # Background loop: refresh every live dashboard panel once an hour
@@ -71,9 +141,9 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                     try:
                         message = await channel.fetch_message(msg_id)
                         new_view = await DashboardView.build(guild)
-                        await message.edit(view=new_view)
+                        await message.edit(view=new_view, attachments=[new_view.file])
                     except Exception:
-                        pass
+                        logger.debug("Non-fatal exception suppressed", exc_info=True)
 
     @panel_refresh_loop.before_loop
     async def before_panel_refresh_loop(self):
@@ -95,6 +165,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         if not self._ready_once:
             self._ready_once = True
             self.panel_refresh_loop.start()
+            self.member_snapshot_task = asyncio.create_task(self.member_snapshot_loop())
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild):
@@ -117,6 +188,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
+        await self.snapshot_member(member)
 
         log_channel_id = await database.async_get_guild_log_channel(guild.id)
         if log_channel_id:
@@ -135,7 +207,9 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
         i_mention = "N/A"
         inviter = "Unknown / Custom Link"
+        inviter_id = None
         used_code = "Unknown"
+        used_uses = None
 
         # Serialize invite diff+cache-update per guild so two members joining
         # within the same second can't both match against the same stale
@@ -151,14 +225,34 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                         if inv.inviter is not None:
                             i_mention = inv.inviter.mention
                             inviter = inv.inviter.name
+                            inviter_id = inv.inviter.id
                         used_code = inv.code
+                        used_uses = inv.uses
                         break
 
                 self.invites_cache[guild.id] = {inv.code: inv.uses for inv in current_invites}
-            except (discord.Forbidden, AttributeError):
+            except (discord.Forbidden, AttributeError, discord.HTTPException):
                 pass
 
-        await database.async_save_join(guild.id, member.id, member.name, inviter, used_code, account_age_days)
+            # Vanity joins do not appear in the normal invite diff.
+            if used_code == "Unknown":
+                try:
+                    vanity = await guild.vanity_invite()
+                    if vanity:
+                        used_code = vanity.code
+                        inviter = "Unknown / Vanity Link"
+                        invite_source = "vanity"
+                    else:
+                        invite_source = "unknown"
+                except (discord.Forbidden, discord.HTTPException, AttributeError):
+                    invite_source = "unknown"
+            else:
+                invite_source = "invite"
+
+        await database.async_save_join(
+            guild.id, member.id, member.name, inviter, used_code, account_age_days,
+            inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
+        )
 
         maturity_bar = account_maturity_bar(account_age_days)
 
@@ -170,20 +264,28 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 if alert_role:
                     alert_role_mention = alert_role.mention + "\n"
 
-        text = (
-            alert_role_mention
-            + f"**{member.name} joined the server**\n\n"
-            + f"**👤 User Information**\n┣ User: {member.mention}\n┣ Username: **{member.name}**\n┗ User ID: `{member.id}`\n\n"
-            + f"**🔗 Invite Details**\n┣ Inviter: **{i_mention}**\n┣ Username: **{inviter}**\n┗ Code: `{used_code}`\n\n"
-            + f"**🛡️ Security Risk Assessment**\n**{alert_status}**\n`{maturity_bar}` **{account_age_days}d** old\n"
-            + footer_line(f"Member #{guild.member_count} • Total Members: {guild.member_count}")
+        card_buf = await create_join_card(
+            self.bot.http_session, member.display_avatar.url, member.display_name, member.name,
+            member.id, inviter, inviter_id, used_code, account_age_days, alert_status,
+            guild.member_count, _risk_color(account_age_days).to_rgb(),
         )
-
-        items = [ui.Section(ui.TextDisplay(text), accessory=ui.Thumbnail(media=member.display_avatar.url))]
-        await welcome_channel.send(view=Layout(*items), allowed_mentions=discord.AllowedMentions(roles=True))
+        ping_text = " ".join(part for part in (alert_role_mention.strip(), member.mention) if part)
+        view = JoinAlertView(
+            discord.File(fp=card_buf, filename=f"join-{member.id}.png"),
+            ping_text, member.id, inviter_id, used_code,
+            _risk_color(account_age_days), member.id,
+        )
+        try:
+            await welcome_channel.send(
+                view=view, file=view.file,
+                allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+            )
+        except discord.HTTPException as e:
+            logger.exception("[growth] operation failed")
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
+        await self.snapshot_member(member, is_member=False)
         await database.async_save_leave(member.guild.id, member.id)
 
     # ------------------------------------------------------------------
@@ -192,37 +294,170 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @commands.hybrid_command(name="testjoin", description="Simulate a member join event to test and preview the join alert layout.")
     @has_mod_permission()
     async def testjoin(self, ctx: commands.Context, account_age_days: int = 2):
+        if ctx.interaction:
+            await ctx.defer()
+
         alert_status = _risk_status(account_age_days)
         maturity_bar = account_maturity_bar(account_age_days)
 
-        text = (
-            "🧪 **Test Join Alert Preview**\n\n"
-            f"**{ctx.author.name} (TEST PREVIEW)**\n\n"
-            f"**👤 User Information**\n┣ User: {ctx.author.mention}\n┣ Username: **{ctx.author.name}**\n┗ User ID: `{ctx.author.id}`\n\n"
-            f"**🔗 Invite Details**\n┣ Inviter: **{ctx.author.mention}**\n┣ Username: **TestInviter#0001**\n┗ Code: `TESTCODE`\n\n"
-            f"**🛡️ Security Risk Assessment**\n**{alert_status}**\n`{maturity_bar}` **{account_age_days}d** old\n"
-            + footer_line(f"Member #{ctx.guild.member_count} • Total Members: {ctx.guild.member_count} (TEST PREVIEW)")
+        alert_role_mention = ""
+        if account_age_days < 7:
+            alert_role_id = await database.async_get_alert_role(ctx.guild.id)
+            if alert_role_id:
+                alert_role = ctx.guild.get_role(alert_role_id)
+                if alert_role:
+                    alert_role_mention = alert_role.mention + "\n"
+
+        card_buf = await create_join_card(
+            self.bot.http_session, ctx.author.display_avatar.url,
+            f"{ctx.author.display_name} (TEST PREVIEW)", ctx.author.name, ctx.author.id,
+            ctx.author.name, ctx.author.id, "TESTCODE", account_age_days, alert_status,
+            ctx.guild.member_count, _risk_color(account_age_days).to_rgb(),
+        )
+        ping_text = " ".join(part for part in (alert_role_mention.strip(), ctx.author.mention) if part)
+        view = JoinAlertView(
+            discord.File(fp=card_buf, filename=f"test-join-{ctx.author.id}.png"),
+            ping_text, ctx.author.id, ctx.author.id, "TESTCODE",
+            _risk_color(account_age_days), ctx.author.id,
+        )
+        await ctx.send(
+            view=view, file=view.file,
+            allowed_mentions=discord.AllowedMentions(users=True, roles=True),
         )
 
-        items = [ui.Section(ui.TextDisplay(text), accessory=ui.Thumbnail(media=ctx.author.display_avatar.url))]
-        await ctx.send(view=Layout(*items))
+    @commands.hybrid_command(name="analytics", aliases=["growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
+    async def analytics(self, ctx: commands.Context):
+        totals, left_count, top_inviters = await database.async_get_growth_analytics(ctx.guild.id)
+        total = int(totals["total_joins"] or 0)
+        retained = max(total - int(left_count or 0), 0)
+        retention = (retained / total * 100) if total else 0
+        risk = int(totals["high_risk"] or 0)
+        risk_pct = (risk / total * 100) if total else 0
+        lines = [
+            "## GROWTH ANALYTICS",
+            f"**Joins** · {total} total · {int(totals['joins_24h'] or 0)} in 24h · {int(totals['joins_7d'] or 0)} in 7d",
+            f"**Retention** · {retained} retained · {int(left_count or 0)} left · {retention:.0f}%",
+            f"**Risk** · {risk} accounts under 7 days · {risk_pct:.0f}% of recorded joins",
+            f"**Inviters** · {int(totals['unique_inviters'] or 0)} uniquely identified",
+            "",
+            "**Top inviters**",
+        ]
+        lines.extend(
+            f"{index:02d}. `{row['inviter']}` · **{row['joins_count']}** joins"
+            for index, row in enumerate(top_inviters, start=1)
+        )
+        if not top_inviters:
+            lines.append("*No inviter data recorded yet.*")
+        lines.append(footer_line("Growth Analytics"))
+        await ctx.send(view=SimpleLayout("\n".join(lines)))
 
     @commands.hybrid_command(name="leaderboard", aliases=["lb"], description="Displays top inviters based on recorded join history.")
     async def leaderboard(self, ctx: commands.Context):
         results = await database.async_get_leaderboard(ctx.guild.id, limit=10)
 
-        text = "# 🏆 INVITER LEADERBOARD\n-# Top server inviters ranked by recorded join history.\n\n"
+        lines = [
+            "## INVITER LEADERBOARD",
+            "-# Ranked by recorded server joins.",
+            "",
+        ]
         if results:
-            medals = ["🥇", "🥈", "🥉"]
-            lines = [f"{medals[idx] if idx < 3 else f'`#{idx+1}`'} **{name}** — **{count} joins**"
-                     for idx, (name, count) in enumerate(results)]
-            text += "\n".join(lines)
+            for index, (name, count) in enumerate(results, start=1):
+                lines.append(f"**{index:02d}.** **{name}**  ·  **{count}** join{'s' if count != 1 else ''}")
         else:
-            text += "*No tracked join data available yet.*"
-        text += "\n" + footer_line("Leaderboard Metrics")
+            lines.append("*No tracked join data available yet.*")
+        lines.extend(["", footer_line("Server Growth")])
 
-        await ctx.send(view=SimpleLayout(text))
+        await ctx.send(view=SimpleLayout("\n".join(lines)))
 
+    @commands.hybrid_command(
+        name='userinfo',
+        aliases=['user'],
+        description='View saved profile and membership information for a user.',
+    )
+    @discord.app_commands.describe(user='The member or user to inspect')
+    async def userinfo(self, ctx: commands.Context, user: discord.User = None):
+        target = user or ctx.author
+        user_id = target.id
+        live_member = ctx.guild.get_member(user_id) if ctx.guild else None
+        if live_member:
+            await self.snapshot_member(live_member)
+        snapshot = await database.async_get_member_snapshot(ctx.guild.id, user_id) if ctx.guild else None
+
+        target_name = getattr(target, 'name', None) or (snapshot or {}).get('username') or str(user_id)
+        display_name = getattr(target, 'display_name', None) or (snapshot or {}).get('display_name') or target_name
+        names = [target_name, display_name]
+        if snapshot:
+            names.extend([snapshot.get('username'), snapshot.get('display_name')])
+        latest_join, invite_count = await database.async_get_member_invite_summary(ctx.guild.id, user_id, names)
+
+        created_at = getattr(target, 'created_at', None) or (snapshot or {}).get('created_at')
+        joined_at = ((live_member.joined_at if live_member else None) or (snapshot or {}).get('joined_at') or (latest_join or {}).get('join_date'))
+        avatar_url = (live_member.display_avatar.url if live_member else (snapshot or {}).get('avatar_url') or getattr(target.display_avatar, 'url', None))
+        avatar_url = avatar_url or 'https://cdn.discordapp.com/embed/avatars/0.png'
+
+        def stamp(value):
+            if isinstance(value, str):
+                try:
+                    value = datetime.strptime(value, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc)
+                except ValueError:
+                    return value
+            if hasattr(value, 'timestamp'):
+                return f'<t:{int(value.timestamp())}:R>'
+            return 'Unknown'
+
+        saved_roles = (snapshot or {}).get('roles') or []
+        if live_member:
+            role_text = ', '.join(role.mention for role in live_member.roles if not role.is_default()) or 'None recorded'
+        else:
+            role_text = ', '.join(saved_roles) if saved_roles else 'None recorded'
+        if len(role_text) > 850:
+            role_text = role_text[:847] + '...'
+        status = '✅ In this server' if live_member else '⚪ Not currently in this server'
+        boosting = live_member.premium_since is not None if live_member else bool((snapshot or {}).get('boosting'))
+        inviter = (latest_join or {}).get('inviter_name') or 'Unknown'
+        invite_code = (latest_join or {}).get('invite_code') or 'Unknown'
+        join_age = (latest_join or {}).get('account_age_days')
+        join_detail = f'{join_age} days old at join' if join_age is not None else 'No join record'
+
+        header = ui.Section(
+            ui.TextDisplay(f'## **{display_name}**\n-# ID `{user_id}`'),
+            accessory=ui.Thumbnail(media=avatar_url),
+        )
+        summary = ui.TextDisplay(
+            f'**Membership**  ·  {status}\n'
+            f'**Created**  ·  {stamp(created_at)}\n'
+            f'**Joined**  ·  {stamp(joined_at)}\n'
+            f'**Boosting**  ·  {"✅ Yes" if boosting else "No"}'
+        )
+        invites = ui.TextDisplay(
+            f'**Invited by**  ·  `{inviter}`\n'
+            f'**Invite code**  ·  `{invite_code}`\n'
+            f'**Invites**  ·  {invite_count}\n'
+            f'-# {join_detail}'
+        )
+        details = ui.TextDisplay(
+            f'**Roles**\n{role_text}'
+        )
+        items = [
+            header,
+            ui.Separator(spacing=discord.SeparatorSpacing.small),
+            summary,
+            ui.Separator(spacing=discord.SeparatorSpacing.small),
+            invites,
+            ui.Separator(spacing=discord.SeparatorSpacing.small),
+            details,
+        ]
+
+
+        items.extend([
+            ui.TextDisplay(footer_line(f'Last saved {stamp((snapshot or {}).get("last_seen_at"))}')),
+            ui.ActionRow(ui.Button(label='View Profile', style=discord.ButtonStyle.link, url=f'https://discord.com/users/{user_id}')),
+        ])
+        await ctx.send(
+            view=Layout(*items),
+            allowed_mentions=discord.AllowedMentions(users=False, roles=False),
+            ephemeral=bool(ctx.interaction),
+        )
     @commands.hybrid_command(name="invites", description="View a member's invite history and stats.")
     async def invites(self, ctx: commands.Context, member: discord.Member = None):
         member = member or ctx.author
@@ -230,35 +465,61 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
         total_joins = totals["total_joins"] if totals else 0
         if not total_joins:
-            await ctx.send(f"❌ No recorded joins are credited to **{member.display_name}** yet.", ephemeral=True)
+            await ctx.send(view=notice(f"❌ No recorded joins are credited to **{member.display_name}** yet."), ephemeral=True)
             return
 
         flagged_alts = totals["flagged_alts"] or 0
-        retained = total_joins - left_count
-        retention_pct = (retained / total_joins * 100) if total_joins else 0.0
-
-        text = (
-            f"# 🔗 {member.display_name}'s Invite Stats\n"
-            f"Total Invites: **{total_joins}**\n"
-            f"Still in Server: **{retained}** (**{retention_pct:.0f}%**)\n"
-            f"Left Since Joining: **{left_count}**\n"
+        code_rows = await database.async_get_invite_code_stats(ctx.guild.id, member.name)
+        card_buf = await create_invite_stats_card(
+            self.bot.http_session,
+            member.display_avatar.url,
+            member.display_name,
+            member.name,
+            total_joins,
+            total_joins - left_count,
+            left_count,
+            flagged_alts,
+            recent,
         )
-        if flagged_alts:
-            text += f"\n🚩 **Flagged New Accounts**\n**{flagged_alts}** invited account(s) were under 7 days old at join time.\n"
-        if recent:
-            lines = []
-            for row in recent:
-                age_flag = " 🚩" if row["account_age_days"] < 7 else ""
-                lines.append(f"• **{row['user_name']}**{age_flag} — {row['join_date']}")
-            text += "\n**🕒 Most Recent Invitees**\n" + "\n".join(lines) + "\n"
-        text += footer_line("Invite Attribution — matched by username at join time")
+        view = InviteStatsView(
+            discord.File(fp=card_buf, filename=f"invite-stats-{member.id}.png"),
+            ctx.guild.id,
+            member.name,
+            code_rows,
+        )
+        await ctx.send(view=view, file=view.file)
 
-        items = [ui.Section(ui.TextDisplay(text), accessory=ui.Thumbnail(media=member.display_avatar.url))]
-        await ctx.send(view=Layout(*items))
+    @commands.hybrid_command(name="memberhistory", aliases=["joinhistory"], description="Show saved joins and leaves for a member.")
+    @discord.app_commands.describe(user="The member or user whose history you want to inspect")
+    async def memberhistory(self, ctx: commands.Context, user: discord.User = None):
+        target = user or ctx.author
+        rows = await database.async_get_member_history(ctx.guild.id, target.id)
+        lines = [f"## MEMBER HISTORY · {target.display_name}", f"-# ID `{target.id}`", ""]
+        if not rows:
+            lines.append("*No saved join or leave events for this user.*")
+        else:
+            for row in rows:
+                event = "Joined" if row["event_type"] == "join" else "Left"
+                date = row["event_date"]
+                if hasattr(date, "timestamp"):
+                    date_text = f"<t:{int(date.timestamp())}:R>"
+                else:
+                    date_text = str(date)
+                details = []
+                if row["event_type"] == "join":
+                    if row.get("invite_code"):
+                        details.append(f"code `{row['invite_code']}`")
+                    if row.get("inviter_name"):
+                        details.append(f"by **{row['inviter_name']}**")
+                lines.append(f"**{event}** · {date_text}" + (f" · {' · '.join(details)}" if details else ""))
+        lines.append(footer_line("Persistent Member Records"))
+        await ctx.send(view=SimpleLayout("\n".join(lines)))
 
     @commands.hybrid_command(name="statspanel", aliases=["sp"], description="Deploys an auto-refreshing live server growth dashboard.")
     @has_mod_permission()
     async def statspanel(self, ctx: commands.Context):
+        if ctx.interaction:
+            await ctx.defer()
         config = await database.async_get_panel_config(ctx.guild.id)
         if config:
             old_channel_id, old_msg_id = int(config[0]), int(config[1])
@@ -268,15 +529,17 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                     old_msg = await old_channel.fetch_message(old_msg_id)
                     await old_msg.delete()
                 except Exception:
-                    pass
+                    logger.debug("Non-fatal exception suppressed", exc_info=True)
 
         view = await DashboardView.build(ctx.guild)
-        panel_message = await ctx.send(view=view)
+        panel_message = await ctx.send(view=view, file=view.file)
         await database.async_save_panel_config(ctx.guild.id, ctx.channel.id, panel_message.id)
 
     @commands.hybrid_command(name="graph", aliases=["g"], description="Displays daily growth trend charts.")
     @has_mod_permission()
     async def graph(self, ctx: commands.Context, days: int = 30):
+        if ctx.interaction:
+            await ctx.defer()
         view = await GraphView.build(ctx.guild.id, days=days)
         await ctx.send(view=view, file=view.file)
 
@@ -314,7 +577,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     async def setprefix(self, ctx: commands.Context, new_prefix: str):
         if len(new_prefix) > 5:
-            await ctx.send("⚠️ Prefix length must be 5 characters or fewer.")
+            await ctx.send(view=notice("⚠️ Prefix length must be 5 characters or fewer."))
             return
         await database.async_set_prefix(ctx.guild.id, new_prefix)
         await ctx.send(view=SimpleLayout(f"🔧 **PREFIX UPDATED**\nServer prefix successfully updated to `{new_prefix}`"))

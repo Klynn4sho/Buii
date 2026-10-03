@@ -22,19 +22,29 @@ Environment Variables:
 
 import asyncio
 import os
+import logging
+from difflib import get_close_matches
 import signal
+import secrets
 from datetime import datetime, timezone
 from threading import Thread
 
 import aiohttp
 import discord
-from discord import app_commands
+from discord import app_commands, ui
 from discord.ext import commands
 
 from core import database
-from core.config import BOT_TOKEN, DEFAULT_PREFIX
+from core.components import notice
+from core.config import (
+    APP_ENV, BOT_TOKEN, DEFAULT_PREFIX, BYPASS_USER_ID,
+    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI,
+    FLASK_SECRET_KEY,
+)
 
-EXTENSIONS = ("cogs.growth", "cogs.music", "cogs.hierarchy", "cogs.admin")
+EXTENSIONS = ("cogs.growth", "cogs.music", "cogs.hierarchy", "cogs.serverinfo", "cogs.admin")
+
+logger = logging.getLogger("buii")
 
 
 # --- Web dashboard (also doubles as the process's keep-alive server on
@@ -49,7 +59,13 @@ def run_web_server():
     from web.app import create_app
     app = create_app(bot)
     port = int(os.environ.get("PORT", 8080))
-    app.run(host="0.0.0.0", port=port, use_reloader=False)
+    if os.environ.get("WEB_DEV_SERVER") == "1":
+        logger.warning("Using Flask development server because WEB_DEV_SERVER=1")
+        app.run(host="0.0.0.0", port=port, use_reloader=False)
+        return
+    from waitress import serve
+    logger.info("Starting production WSGI server on 0.0.0.0:%s", port)
+    serve(app, host="0.0.0.0", port=port, threads=max(4, int(os.environ.get("WEB_THREADS", "8"))))
 
 
 def keep_alive():
@@ -60,7 +76,12 @@ def keep_alive():
 async def get_prefix(bot_instance: "BuiiBot", message: discord.Message):
     if not message.guild:
         return DEFAULT_PREFIX
-    return await database.async_get_prefix(message.guild.id)
+    configured = await database.async_get_prefix(message.guild.id)
+    # Keep the default b, prefix usable even if an older database row stores
+    # a custom prefix without the comma or an outdated value.
+    if configured == DEFAULT_PREFIX:
+        return configured
+    return (configured, DEFAULT_PREFIX)
 
 
 class BuiiBot(commands.Bot):
@@ -73,7 +94,45 @@ class BuiiBot(commands.Bot):
         self.http_session: aiohttp.ClientSession = None  # type: ignore
         self.web_loop: asyncio.AbstractEventLoop = None  # type: ignore  # set in setup_hook()
 
+    def audit_command_surface(self):
+        """Log command coverage and duplicate registrations at startup."""
+        prefix_commands = [command.qualified_name for command in self.commands if not command.hidden]
+        slash_commands = [command.qualified_name for command in self.tree.get_commands()]
+        prefix_duplicates = sorted({name for name in prefix_commands if prefix_commands.count(name) > 1})
+        slash_duplicates = sorted({name for name in slash_commands if slash_commands.count(name) > 1})
+        logger.info(
+            "Command audit: %d prefix commands, %d local slash commands",
+            len(prefix_commands), len(slash_commands),
+        )
+        if prefix_duplicates:
+            logger.warning("Duplicate prefix commands detected: %s", ", ".join(prefix_duplicates))
+        if slash_duplicates:
+            logger.warning("Duplicate local slash commands detected: %s", ", ".join(slash_duplicates))
+        for required in ("help", "sync"):
+            if required not in prefix_commands and required not in slash_commands:
+                logger.error("Required command is missing from both command surfaces: %s", required)
+
+    def validate_security_config(self):
+        """Fail closed on secrets that must exist in a production deployment."""
+        if APP_ENV != "production" and os.environ.get("FLASK_ENV") != "production":
+            return
+        missing = []
+        if not BOT_TOKEN:
+            missing.append("BOT_TOKEN")
+        if not FLASK_SECRET_KEY:
+            missing.append("FLASK_SECRET_KEY")
+        if missing:
+            raise RuntimeError("Missing required production secret(s): " + ", ".join(missing))
+        oauth_missing = [name for name, value in (
+            ("DISCORD_CLIENT_ID", DISCORD_CLIENT_ID),
+            ("DISCORD_CLIENT_SECRET", DISCORD_CLIENT_SECRET),
+            ("DISCORD_REDIRECT_URI", DISCORD_REDIRECT_URI),
+        ) if not value]
+        if oauth_missing:
+            logger.warning("Dashboard OAuth is disabled; missing: %s", ", ".join(oauth_missing))
+
     async def setup_hook(self):
+        self.validate_security_config()
         # Captured first, before anything else in here: this is the exact
         # loop discord.py runs the gateway/cog code on, and it's what lets
         # web/bridge.py safely call into live guild data (bot.guilds,
@@ -95,13 +154,19 @@ class BuiiBot(commands.Bot):
             self.http_session = aiohttp.ClientSession()
 
         for extension in EXTENSIONS:
-            await self.load_extension(extension)
+            try:
+                await self.load_extension(extension)
+                logger.info("Loaded extension: %s", extension)
+            except Exception:
+                logger.exception("Failed to load extension: %s", extension)
+
+        self.audit_command_surface()
 
         try:
             synced = await self.tree.sync()
-            print(f"Synced {len(synced)} slash command(s).")
-        except Exception as e:
-            print(f"Failed to sync slash commands: {e}")
+            logger.info("Synced %d slash command(s).", len(synced))
+        except Exception:
+            logger.exception("Failed to sync slash commands")
 
     async def close(self):
         # async with bot (in run_bot) calls this on every exit path — clean
@@ -112,24 +177,29 @@ class BuiiBot(commands.Bot):
         await super().close()
 
 
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+
 bot = BuiiBot()
 
 
 @bot.event
 async def on_ready():
-    print(f"Bot connected as: {bot.user}")
+    logger.info("Bot connected as: %s", bot.user)
 
 
 @bot.event
 async def on_disconnect():
     # Fires on every gateway drop, including ones discord.py auto-recovers
     # from — this is a log line, not necessarily an outage.
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Gateway disconnected — attempting to reconnect...")
+    logger.warning("Gateway disconnected — attempting to reconnect...")
 
 
 @bot.event
 async def on_resumed():
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Gateway session resumed.")
+    logger.info("Gateway session resumed.")
 
 
 @bot.event
@@ -143,57 +213,161 @@ async def on_message(message: discord.Message):
     await bot.process_commands(message)
 
 
+async def _command_prefix_for(message: discord.Message) -> str:
+    value = await bot.get_prefix(message)
+    if isinstance(value, (tuple, list)):
+        return value[0]
+    return value
+
+
+def _error_reference() -> str:
+    return f"ERR-{secrets.token_hex(4).upper()}"
+
+
+def _is_bypass_user(user_id: int) -> bool:
+    return bool(BYPASS_USER_ID and user_id == BYPASS_USER_ID)
+
+
+def _command_hint_view(title: str, body: str, run_label: str | None = None,
+                       callback=None) -> ui.LayoutView:
+    view = ui.LayoutView(timeout=90)
+    items = [ui.TextDisplay(f"## {title}\n{body}")]
+    if run_label and callback:
+        button = ui.Button(label=run_label, style=discord.ButtonStyle.secondary)
+        button.callback = callback
+        items.append(ui.ActionRow(button))
+        view.run_button = button
+    view.add_item(ui.Container(*items))
+    return view
+
+
 @bot.event
 async def on_command_error(ctx: commands.Context, error: commands.CommandError):
     if isinstance(error, commands.CommandNotFound):
-        return
-    if isinstance(error, commands.MissingPermissions):
-        await ctx.send("❌ You don't have permission to use that command.")
-        return
-    if isinstance(error, commands.MissingRequiredArgument):
-        await ctx.send(f"⚠️ Missing required argument: `{error.param.name}`.")
-        return
-    if isinstance(error, commands.BadArgument):
-        await ctx.send(f"⚠️ Couldn't understand one of your arguments: {error}")
-        return
-    if isinstance(error, commands.CommandOnCooldown):
-        await ctx.send(f"⏱️ That command is on cooldown. Try again in {error.retry_after:.1f}s.")
+        attempted = getattr(error, "command_name", None) or ctx.invoked_with or "that command"
+        names = [command.name for command in bot.commands if not command.hidden]
+        suggestion = get_close_matches(attempted, names, n=1, cutoff=0.45)
+        if suggestion:
+            target = bot.get_command(suggestion[0])
+            prefix = await _command_prefix_for(ctx.message)
+            label = f"Run {prefix}{suggestion[0]}"
+
+            async def run_suggestion(interaction: discord.Interaction):
+                if interaction.user.id != ctx.author.id:
+                    await interaction.response.send_message(view=notice("❌ This suggestion belongs to the person who ran the command."), ephemeral=True)
+                    return
+                await interaction.response.defer()
+                try:
+                    await ctx.invoke(target)
+                except Exception as invoke_error:
+                    await on_command_error(ctx, invoke_error)
+                view.run_button.disabled = True
+                try:
+                    await interaction.edit_original_response(view=view)
+                except Exception:
+                    logger.debug("Could not disable the command suggestion button after use", exc_info=True)
+
+            view = _command_hint_view(
+                f"Command `{attempted}` does not exist",
+                f"Did you mean `{prefix}{suggestion[0]}`? · Try `{prefix}help` to see everything.",
+                label,
+                run_suggestion,
+            )
+        else:
+            prefix = await _command_prefix_for(ctx.message)
+            view = _command_hint_view(
+                f"Command `{attempted}` does not exist",
+                f"Try `{prefix}help` to see every available command.",
+            )
+        await ctx.send(view=view)
         return
 
-    print(f"Unhandled command error in '{ctx.command}': {error}")
+    if isinstance(error, commands.MissingRequiredArgument):
+        command = ctx.command
+        prefix = await _command_prefix_for(ctx.message)
+        signature = command.signature or f"<{error.param.name}>"
+        body = (
+            f"{command.description or command.short_doc or 'View command details.'}\n"
+            f"-# Syntax: `{prefix}{command.qualified_name} {signature}` | `/{command.qualified_name} {signature}`"
+        )
+        await ctx.send(view=_command_hint_view(command.qualified_name, body))
+        return
+
+    if isinstance(error, commands.CommandInvokeError):
+        error = error.original
+
+    if isinstance(error, commands.MissingPermissions):
+        text = "❌ You don't have permission to use that command."
+    elif isinstance(error, commands.BotMissingPermissions):
+        text = "⚠️ I need these permissions first: " + ", ".join(error.missing_permissions)
+    elif isinstance(error, commands.MissingRole):
+        text = "❌ You need the required server role to use that command."
+    elif isinstance(error, commands.NotOwner):
+        text = "❌ This command is restricted to the bot owner."
+    elif isinstance(error, commands.CheckFailure):
+        text = "❌ You don't meet the requirements to use that command."
+    elif isinstance(error, commands.BadArgument):
+        text = f"⚠️ Couldn't understand one of your arguments: {error}"
+    elif isinstance(error, commands.CommandOnCooldown):
+        text = f"⏱️ That command is on cooldown. Try again in {error.retry_after:.1f}s."
+    else:
+        reference = _error_reference()
+        logger.exception(
+            "Unhandled command error ref=%s in %r (%s / %s)",
+            reference, ctx.command, ctx.guild, ctx.author,
+        )
+        if _is_bypass_user(ctx.author.id):
+            text = (
+                "❌ Something went wrong running that command. "
+                f"Reference `{reference}`. Please try again."
+            )
+        else:
+            text = "❌ Something went wrong running that command. The error was logged."
+
     try:
-        await ctx.send("❌ Something went wrong running that command.")
+        await ctx.send(view=notice(text))
     except Exception:
-        pass
+        logger.debug("Could not send command error response", exc_info=True)
 
 
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    if isinstance(error, app_commands.CommandInvokeError):
+        error = error.original
     if isinstance(error, app_commands.MissingPermissions):
         message = "❌ You don't have permission to use that command."
+    elif isinstance(error, app_commands.BotMissingPermissions):
+        message = "⚠️ I need these permissions first: " + ", ".join(error.missing_permissions)
     elif isinstance(error, app_commands.CommandOnCooldown):
         message = f"⏱️ That command is on cooldown. Try again in {error.retry_after:.1f}s."
     else:
-        print(f"Unhandled app command error: {error}")
-        message = "❌ Something went wrong running that command."
+        reference = _error_reference()
+        logger.exception("Unhandled app command error ref=%s in %r", reference, interaction.command)
+        if _is_bypass_user(interaction.user.id):
+            message = (
+                "❌ Something went wrong running that command. "
+                f"Reference `{reference}`. Please try again."
+            )
+        else:
+            message = "❌ Something went wrong running that command. The error was logged."
 
     try:
         if interaction.response.is_done():
-            await interaction.followup.send(message, ephemeral=True)
+            await interaction.followup.send(view=notice(message), ephemeral=True)
         else:
-            await interaction.response.send_message(message, ephemeral=True)
+            await interaction.response.send_message(view=notice(message), ephemeral=True)
     except Exception:
-        pass
+        logger.debug("Could not send application-command error response", exc_info=True)
 
 
 async def shutdown_cleanup():
     """Closes the Postgres pool — bot.close() (overridden above) already
     handles the aiohttp session — so a SIGTERM-based redeploy (most
     container platforms) doesn't leak sockets/connections."""
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Shutting down — closing DB pool...")
+    logger.info("Shutting down — closing DB pool...")
     if database.db_pool is not None:
-        database.db_pool.closeall()
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Shutdown complete.")
+        database.close_db_pool()
+    logger.info("Shutdown complete.")
 
 
 async def run_bot():
@@ -201,7 +375,7 @@ async def run_bot():
     stop_event = asyncio.Event()
 
     def _handle_signal(sig_name):
-        print(f"[{datetime.now(timezone.utc).isoformat()}] Received {sig_name} — starting graceful shutdown...")
+        logger.info("Received %s — starting graceful shutdown...", sig_name)
         stop_event.set()
 
     # asyncio.run() only turns SIGINT into a KeyboardInterrupt automatically;
@@ -212,7 +386,7 @@ async def run_bot():
         try:
             loop.add_signal_handler(sig, _handle_signal, sig.name)
         except (NotImplementedError, AttributeError):
-            pass  # add_signal_handler isn't available on Windows
+            logger.debug("Signal handlers are unavailable on this platform; relying on process shutdown.")
 
     async with bot:
         start_task = asyncio.create_task(bot.start(BOT_TOKEN))

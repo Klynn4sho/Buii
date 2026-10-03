@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BUII — Dashboard</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=ux-20261004-widget-edit">
 <link rel="icon" type="image/png" href="./buii-favicon.png">
 <link rel="apple-touch-icon" href="./buii-favicon.png">
 </head>
@@ -38,6 +38,7 @@
     </div>
     <div class="top-actions">
       <button class="pill" id="themeBtn">◐ <span>Theme</span></button>
+      <button class="small-button top-refresh" id="refreshDashboardButton">↻ Refresh</button>
 
       <div class="menu-wrapper">
         <button class="icon-btn notification-button" id="notificationBtn" aria-label="Notifications">
@@ -52,7 +53,7 @@
             <div><strong>Recent joins</strong><small id="notificationCount">—</small></div>
           </div>
           <div class="notification-list" id="notificationList"></div>
-          <button class="view-all-button" onclick="showPage('stats'); closeMenus();">View activity →</button>
+          <button class="view-all-button" id="viewActivityButton">View activity →</button>
         </div>
       </div>
 
@@ -85,7 +86,11 @@
         <button class="nav-item active" data-page="home"><span class="dot"></span>Overview</button>
         <button class="nav-item" data-page="commands"><span class="dot"></span>Commands</button>
         <button class="nav-item" data-page="config"><span class="dot"></span>Configuration</button>
-        <button class="nav-item" data-page="stats"><span class="dot"></span>Analytics</button>
+      </nav>
+      <nav class="nav analytics-nav">
+        <button class="nav-item analytics-jump" data-page="stats-growth"><span class="dot"></span>Growth &amp; Retention</button>
+        <button class="nav-item analytics-jump" data-page="stats-music"><span class="dot"></span>Music Operations</button>
+        <button class="nav-item analytics-jump" data-page="stats-reliability"><span class="dot"></span>Reliability &amp; Admin</button>
       </nav>
       <div class="section-label">Your servers</div>
       <div class="server-list" id="serverList">
@@ -102,7 +107,7 @@
             <div>
               <div class="eyebrow">Server overview</div>
               <h1>Make your server feel alive.</h1>
-              <p>Manage BUII without digging through Discord's command list. Growth, music ratings and staff structure, all in one place.</p>
+              <p>Growth, music ratings, staff structure, and server health in one focused view.</p><div class="hero-status"><span class="live-dot"></span> Live data · refresh on demand</div>
             </div>
             <div class="server-chip">
               <div class="server-icon" id="heroServerIcon">··</div>
@@ -135,17 +140,19 @@
 
           <div class="card wide">
             <div class="card-title">
-              <h2>Recent joins</h2>
-              <button class="small-button" onclick="loadRecentJoins(currentGuildId)">Refresh</button>
+              <div><h2>Recent joins</h2><span class="card-updated" id="recentJoinsUpdated">Not loaded</span></div>
+              <button class="small-button" id="refreshRecentJoinsButton">↻ Refresh</button>
             </div>
             <div class="activity" id="activityList">
               <div class="muted" style="padding:8px 0">Loading…</div>
             </div>
+            <div class="card-footer"><span class="muted" id="activityPageLabel">Page 1</span><div class="pager" id="activityPager"></div></div>
           </div>
 
           <div class="card side">
-            <div class="card-title"><h2>Top inviters</h2><span class="muted">All-time</span></div>
+            <div class="card-title"><div><h2>Top inviters</h2><span class="card-updated" id="homeLeaderboardUpdated">Not loaded</span></div><span class="muted">All-time</span></div>
             <div id="homeLeaderboard"><div class="muted" style="padding:8px 0">Loading…</div></div>
+            <div class="card-footer"><span class="muted">Page 1</span><div class="pager" id="homeLeaderboardPager"></div></div>
           </div>
         </section>
       </section>
@@ -160,14 +167,24 @@
           </div>
         </div>
         <div class="toolbar">
-          <div class="search"><span>⌕</span><input id="commandSearch" type="text" placeholder="Search commands..." oninput="filterCommands()"></div>
-          <select id="commandCategory" onchange="filterCommands()">
+          <div class="search"><span>⌕</span><input id="commandSearch" type="text" placeholder="Search commands..."></div>
+          <select id="commandCategory" class="visually-hidden" aria-hidden="true">
             <option value="all">All categories</option>
             <option value="music">Music</option>
             <option value="growth">Invites &amp; Growth</option>
             <option value="staff">Staff Directory</option>
             <option value="admin">Admin</option>
           </select>
+          <div class="custom-select" id="commandCategorySelect">
+            <button class="custom-select-trigger" id="commandCategoryButton" type="button" aria-haspopup="listbox" aria-expanded="false">All categories <span>⌄</span></button>
+            <div class="custom-select-menu" role="listbox" aria-label="Command category">
+              <button type="button" role="option" data-category="all" aria-selected="true">All categories</button>
+              <button type="button" role="option" data-category="music" aria-selected="false">Music</button>
+              <button type="button" role="option" data-category="growth" aria-selected="false">Invites &amp; Growth</button>
+              <button type="button" role="option" data-category="staff" aria-selected="false">Staff Directory</button>
+              <button type="button" role="option" data-category="admin" aria-selected="false">Admin</button>
+            </div>
+          </div>
         </div>
         <div class="command-list" id="commandList"><div class="muted" style="padding:12px">Loading…</div></div>
       </section>
@@ -190,7 +207,7 @@
               <p>The prefix used for text commands, e.g. <code>b,leaderboard</code>. Slash commands always work regardless.</p>
               <div class="config-field">
                 <input type="text" id="cfgPrefix" maxlength="5" placeholder="b,">
-                <button class="small-button" onclick="saveConfigField('prefix', document.getElementById('cfgPrefix').value)">Save</button>
+                <button class="small-button" data-save-field="prefix">Save</button>
               </div>
             </div>
           </div>
@@ -201,8 +218,8 @@
               <div class="automation-heading"><div><h2>Join log channel</h2><span class="automation-status" id="cfgLogStatus">—</span></div></div>
               <p>Where join-risk alerts get posted. Falls back to a channel literally named #welcome if unset.</p>
               <div class="config-field">
-                <select id="cfgLogChannel"><option value="">— none —</option></select>
-                <button class="small-button" onclick="saveConfigField('log_channel_id', valueOrNull('cfgLogChannel'))">Save</button>
+                <select hidden id="cfgLogChannel"><option value="">— none —</option></select>
+                <button class="small-button" data-save-field="log_channel_id">Save</button>
               </div>
             </div>
           </div>
@@ -213,8 +230,8 @@
               <div class="automation-heading"><div><h2>Alert role</h2><span class="automation-status" id="cfgAlertStatus">—</span></div></div>
               <p>Pinged when an account under 7 days old joins.</p>
               <div class="config-field">
-                <select id="cfgAlertRole"><option value="">— none —</option></select>
-                <button class="small-button" onclick="saveConfigField('alert_role_id', valueOrNull('cfgAlertRole'))">Save</button>
+                <select hidden id="cfgAlertRole"><option value="">— none —</option></select>
+                <button class="small-button" data-save-field="alert_role_id">Save</button>
               </div>
             </div>
           </div>
@@ -225,8 +242,8 @@
               <div class="automation-heading"><div><h2>Mod role</h2><span class="automation-status" id="cfgModStatus">—</span></div></div>
               <p>Can use config commands without needing full Manage Server.</p>
               <div class="config-field">
-                <select id="cfgModRole"><option value="">— none —</option></select>
-                <button class="small-button" onclick="saveConfigField('mod_role_id', valueOrNull('cfgModRole'))">Save</button>
+                <select hidden id="cfgModRole"><option value="">— none —</option></select>
+                <button class="small-button" data-save-field="mod_role_id">Save</button>
               </div>
             </div>
           </div>
@@ -237,8 +254,8 @@
               <div class="automation-heading"><div><h2>Music channel</h2><span class="automation-status" id="cfgMusicChanStatus">—</span></div></div>
               <p>Restricts music-link detection to one channel. Leave unset to allow any channel.</p>
               <div class="config-field">
-                <select id="cfgMusicChannel"><option value="">— any channel —</option></select>
-                <button class="small-button" onclick="saveConfigField('music_channel_id', valueOrNull('cfgMusicChannel'))">Save</button>
+                <select hidden id="cfgMusicChannel"><option value="">— any channel —</option></select>
+                <button class="small-button" data-save-field="music_channel_id">Save</button>
               </div>
             </div>
           </div>
@@ -249,8 +266,8 @@
               <div class="automation-heading"><div><h2>Music ping role</h2><span class="automation-status" id="cfgMusicRoleStatus">—</span></div></div>
               <p>Pinged whenever a new song is posted for rating.</p>
               <div class="config-field">
-                <select id="cfgMusicRole"><option value="">— none —</option></select>
-                <button class="small-button" onclick="saveConfigField('music_role_id', valueOrNull('cfgMusicRole'))">Save</button>
+                <select hidden id="cfgMusicRole"><option value="">— none —</option></select>
+                <button class="small-button" data-save-field="music_role_id">Save</button>
               </div>
             </div>
           </div>
@@ -262,7 +279,7 @@
               <p>Seconds the music channel locks after a song is posted. 0 disables the lock.</p>
               <div class="config-field">
                 <input type="number" id="cfgLockSeconds" min="0" placeholder="0">
-                <button class="small-button" onclick="saveConfigField('music_lock_seconds', Number(document.getElementById('cfgLockSeconds').value || 0))">Save</button>
+                <button class="small-button" data-save-field="music_lock_seconds">Save</button>
               </div>
             </div>
           </div>
@@ -274,21 +291,76 @@
         <div class="page-header">
           <div>
             <div class="eyebrow">Server analytics</div>
-            <h1>Statistics</h1>
-            <p>Real numbers from BUII's own database and live connection — nothing here is simulated.</p>
+            <h1 id="statsPageTitle">Statistics</h1>
+            <p id="statsPageSubtitle">Real numbers from BUII's own database and live connection — nothing here is simulated.</p>
           </div>
-          <select class="period-select" id="growthPeriod" onchange="loadGrowthChart(currentGuildId)">
-            <option value="30">Last 30 days</option>
-            <option value="7">Last 7 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
+          <div class="page-header-actions">
+            <select hidden class="period-select" id="growthPeriod">
+              <option value="30">Last 30 days</option>
+              <option value="7">Last 7 days</option>
+              <option value="90">Last 90 days</option>
+            </select>
+            <button class="small-button" id="customizePanelsButton" type="button" aria-expanded="false">Edit panels</button>
+            <button class="small-button" id="resetWidgetLayoutButton" type="button" hidden>Reset layout</button>
+          </div>
         </div>
 
+        <div class="panel-customizer" id="panelCustomizer" hidden>
+          <div class="panel-customizer-header">
+            <div><strong>Customize analytics</strong><span>Show, hide, pin, or drag panels to reorder them. Changes are saved per server.</span></div>
+            <button class="icon-btn" id="closePanelCustomizer" type="button" aria-label="Close panel customization">×</button>
+          </div>
+          <div class="panel-customizer-list" id="panelCustomizerList"></div>
+          <button class="small-button" id="resetPanelsButton" type="button">Reset panels</button>
+        </div>
         <div class="stats-grid">
-          <div class="card analytics-number"><span class="muted">Total members</span><strong id="anaMembers">—</strong></div>
-          <div class="card analytics-number"><span class="muted">Total joins logged</span><strong id="anaTotalJoins">—</strong></div>
-          <div class="card analytics-number"><span class="muted">Joins (24h)</span><strong id="anaJoins24h">—</strong></div>
-          <div class="card analytics-number"><span class="muted">Flagged accounts</span><strong id="anaRisk">—</strong></div>
+          <div class="card analytics-number"><span class="muted">Total members</span><strong id="anaMembers">—</strong><small>current server size</small></div>
+          <div class="card analytics-number"><span class="muted">Total joins logged</span><strong id="anaTotalJoins">—</strong><small>all tracked time</small></div>
+          <div class="card analytics-number"><span class="muted">Joins (24h)</span><strong id="anaJoins24h">—</strong><small>recent activity</small></div>
+          <div class="card analytics-number"><span class="muted">Flagged accounts</span><strong id="anaRisk">—</strong><small>under 7 days old</small></div>
+          <div class="card analytics-detail"><span class="muted">Join velocity</span><strong id="anaDailyAvg">—</strong><small>average joins per day</small></div>
+          <div class="card analytics-detail"><span class="muted">Peak day</span><strong id="anaPeakDay">—</strong><small id="anaPeakJoins">waiting for growth data</small></div>
+          <div class="card analytics-detail"><span class="muted">Risk rate</span><strong id="anaRiskRate">—</strong><small>flagged accounts / joins</small></div>
+          <div class="card analytics-detail"><span class="muted">Data freshness</span><strong id="anaFreshness">—</strong><small>last successful refresh</small></div>
+
+          <div class="analytics-section-heading" id="analytics-growth">
+            <div><span class="section-kicker">Growth &amp; retention</span><h2>Understand who is joining and who stays</h2></div>
+            <span class="section-caption">Live data will appear as the bot collects more history</span>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Invite conversion funnel</h2><span class="muted">Created → joined → retained</span></div><span class="panel-badge">Planned</span></div>
+            <div class="empty-flow">
+              <div><span class="flow-value">—</span><small>Invite uses</small></div><i>→</i>
+              <div><span class="flow-value">—</span><small>New joins</small></div><i>→</i>
+              <div><span class="flow-value">—</span><small>7-day retained</small></div>
+            </div>
+            <p class="empty-note">Retention tracking will make invite quality visible, not just invite volume.</p>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Member retention</h2><span class="muted">Cohorts by join date</span></div><span class="panel-badge">Planned</span></div>
+            <div class="metric-placeholder"><span>7-day retention</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>30-day retention</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Returning members</span><strong>—</strong></div>
+            <p class="empty-note">This panel will show whether recent growth is becoming an active community.</p>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Growth comparison</h2><span class="muted">Current period vs previous</span></div><span class="panel-badge">Planned</span></div>
+            <div class="metric-placeholder"><span>Join change</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Member change</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Best period</span><strong>—</strong></div>
+            <p class="empty-note">Compare the selected window with the previous one to spot acceleration or slowdown.</p>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Risk breakdown</h2><span class="muted">Why accounts are flagged</span></div><span class="panel-badge">Planned</span></div>
+            <div class="metric-placeholder"><span>New-account risk</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Invite anomaly risk</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Unresolved flags</span><strong>—</strong></div>
+            <p class="empty-note">Turn the single flagged-account number into an actionable moderation view.</p>
+          </div>
 
           <div class="card chart-card">
             <div class="card-title"><div><h2>Member growth</h2><span class="muted" id="growthSubtitle">Daily joins</span></div><strong id="growthTotal">—</strong></div>
@@ -297,13 +369,91 @@
           </div>
 
           <div class="card popular-card">
-            <div class="card-title"><h2>Top inviters</h2><span class="muted">All-time</span></div>
+            <div class="card-title"><div><h2>Top inviters</h2><span class="card-updated" id="statsLeaderboardUpdated">Not loaded</span></div><span class="muted">All-time</span></div>
             <div id="statsLeaderboard"><div class="muted" style="padding:8px 0">Loading…</div></div>
+            <div class="card-footer"><span class="muted">Page 1</span><div class="pager" id="statsLeaderboardPager"></div></div>
+          </div>
+
+          <div class="analytics-section-heading" id="analytics-music">
+            <div><span class="section-kicker">Music operations</span><h2>Keep the queue moving</h2></div>
+            <span class="section-caption">Ratings, requests, playlist sync, and provider health</span>
           </div>
 
           <div class="card popular-card">
-            <div class="card-title"><h2>Top rated songs</h2><span class="muted">≥2 votes</span></div>
+            <div class="card-title"><div><h2>Top rated songs</h2><span class="card-updated" id="musicLeaderboardUpdated">Not loaded</span></div><span class="muted">≥2 votes</span></div>
             <div id="musicLeaderboard"><div class="muted" style="padding:8px 0">Loading…</div></div>
+            <div class="card-footer"><span class="muted">Page 1</span><div class="pager" id="musicLeaderboardPager"></div></div>
+          </div>
+
+          <div class="card song-log-card">
+            <div class="card-title"><div><h2>Song log</h2><span class="card-updated" id="musicLogUpdated">Not loaded</span></div><span class="muted">Newest first</span></div>
+            <div class="song-log-list" id="musicLogList"><div class="muted" style="padding:8px 0">Loading…</div></div>
+            <div class="card-footer"><span class="muted" id="musicLogPageLabel">Page 1</span><div class="pager" id="musicLogPager"></div></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Open voting queue</h2><span class="muted">Tracks waiting for ratings</span></div><span class="panel-badge">Planned</span></div>
+            <div class="empty-state compact"><strong>No open queue data yet</strong><span>Active songs, vote progress, and time remaining will appear here.</span></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Provider reliability</h2><span class="muted">Playback and metadata sources</span></div><span class="panel-badge">Planned</span></div>
+            <div class="metric-placeholder"><span>Successful lookups</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Failed lookups</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Average response</span><strong>—</strong></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Song rating distribution</h2><span class="muted">Scores across the catalog</span></div><span class="panel-badge">Planned</span></div>
+            <div class="rating-bars">
+              <div><span>1–2</span><i><b style="width:0%"></b></i><strong>—</strong></div>
+              <div><span>3–4</span><i><b style="width:0%"></b></i><strong>—</strong></div>
+              <div><span>5–6</span><i><b style="width:0%"></b></i><strong>—</strong></div>
+              <div><span>7–8</span><i><b style="width:0%"></b></i><strong>—</strong></div>
+              <div><span>9–10</span><i><b style="width:0%"></b></i><strong>—</strong></div>
+            </div>
+          </div>
+
+          <div class="card requester-card">
+            <div class="card-title"><div><h2>Most active requesters</h2><span class="card-updated" id="requestersUpdated">Not loaded</span></div><span class="muted">Songs added</span></div>
+            <div class="requester-list" id="requesterList"><div class="muted" style="padding:8px 0">Loading…</div></div>
+          </div>
+
+          <div class="analytics-section-heading" id="analytics-reliability">
+            <div><span class="section-kicker">Reliability &amp; administration</span><h2>See what needs attention</h2></div>
+            <span class="section-caption">Failures, command usage, and audit history</span>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Sync failures &amp; retries</h2><span class="muted">Playlist and metadata jobs</span></div><span class="panel-badge">Planned</span></div>
+            <div class="empty-state compact"><strong>No failed jobs recorded</strong><span>Retryable failures and their next action will appear here.</span></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Command activity</h2><span class="muted">Usage and error rate</span></div><span class="panel-badge">Planned</span></div>
+            <div class="metric-placeholder"><span>Commands today</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Most used command</span><strong>—</strong></div>
+            <div class="metric-placeholder"><span>Error rate</span><strong>—</strong></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Admin activity log</h2><span class="muted">Recent configuration changes</span></div><span class="panel-badge">Planned</span></div>
+            <div class="empty-state compact"><strong>No admin events yet</strong><span>Config changes, retries, and moderation actions will be listed here.</span></div>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Data exports</h2><span class="muted">Download your server history</span></div><span class="panel-badge">Planned</span></div>
+            <div class="export-actions">
+              <button class="small-button" type="button" disabled>Export joins</button>
+              <button class="small-button" type="button" disabled>Export songs</button>
+              <button class="small-button" type="button" disabled>Export activity</button>
+            </div>
+            <p class="empty-note">Exports will respect the selected date range and your server permissions.</p>
+          </div>
+
+          <div class="card insight-card">
+            <div class="card-title"><div><h2>Dashboard personalization</h2><span class="muted">Choose what appears first</span></div><span class="panel-badge">Planned</span></div>
+            <div class="empty-state compact"><strong>Personal layouts are coming next</strong><span>Pin the panels you use most and hide sections that are not relevant to your server.</span></div>
           </div>
 
           <div class="card system-card">
@@ -311,6 +461,8 @@
             <div class="health-row"><span>Bot status</span><strong id="healthStatus">—</strong></div>
             <div class="health-row"><span>Gateway latency</span><strong id="healthLatency">—</strong></div>
             <div class="health-row"><span>Top invite code</span><strong id="healthTopCode">—</strong></div>
+            <div class="health-row"><span>Playlist sync</span><strong id="healthSync">—</strong></div>
+            <div class="health-row"><span>Sync queue</span><strong id="healthSyncQueue">—</strong></div>
           </div>
         </div>
       </section>
@@ -338,400 +490,6 @@
   <div class="toast" id="toast"></div>
 </div>
 
-<script>
-/* =====================================================
-   STATE
-   ===================================================== */
-let currentUser = null;
-let currentGuilds = [];
-let currentGuildId = localStorage.getItem("buii-last-guild") || null;
-let allCommands = [];
-
-function initials(name) {
-  return (name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-}
-function valueOrNull(id) {
-  const v = document.getElementById(id).value;
-  return v === "" ? null : v;
-}
-function fmtNum(n) {
-  if (n === null || n === undefined) return "—";
-  return Number(n).toLocaleString();
-}
-
-/* =====================================================
-   BOOT: check login, then load everything
-   ===================================================== */
-async function boot() {
-  try {
-    const res = await fetch("/api/me");
-    if (res.status === 401) { showLoginGate(); return; }
-    if (!res.ok) throw new Error("me() failed: " + res.status);
-    const data = await res.json();
-    currentUser = data.user;
-    currentGuilds = data.guilds || [];
-    showApp();
-  } catch (e) {
-    showLoginGate("Couldn't reach the dashboard API. Is the bot running?");
-  }
-}
-
-function showLoginGate(errorText) {
-  document.getElementById("app").style.display = "none";
-  document.getElementById("loginGate").style.display = "flex";
-  if (errorText) {
-    const el = document.getElementById("loginError");
-    el.textContent = errorText;
-    el.style.display = "block";
-  }
-  const params = new URLSearchParams(location.search);
-  if (params.get("login_error")) {
-    const el = document.getElementById("loginError");
-    el.textContent = "Login failed: " + params.get("login_error");
-    el.style.display = "block";
-  }
-}
-
-function showApp() {
-  document.getElementById("loginGate").style.display = "none";
-  document.getElementById("app").style.display = "";
-
-  document.getElementById("profileName").textContent = currentUser.username;
-  document.getElementById("profileNameLarge").textContent = currentUser.username;
-  const av = currentUser.avatar_url;
-  for (const id of ["profileAvatar", "profileAvatarLarge"]) {
-    const el = document.getElementById(id);
-    if (av) { el.style.backgroundImage = `url(${av})`; el.style.backgroundSize = "cover"; el.textContent = ""; }
-    else { el.textContent = initials(currentUser.username); }
-  }
-
-  renderServerList();
-  loadCommands();
-
-  if (!currentGuilds.find(g => g.id === currentGuildId)) {
-    currentGuildId = currentGuilds.length ? currentGuilds[0].id : null;
-  }
-  if (currentGuildId) selectServer(currentGuildId);
-  else {
-    document.getElementById("serverList").innerHTML =
-      '<div class="muted" style="padding:12px">No manageable servers found — you need Manage Server permission in a server BUII is also in.</div>';
-  }
-
-  showPage(location.hash.replace("#", "") || "home");
-}
-
-function renderServerList() {
-  const list = document.getElementById("serverList");
-  if (!currentGuilds.length) {
-    list.innerHTML = '<div class="muted" style="padding:12px">No servers yet.</div>';
-    return;
-  }
-  list.innerHTML = currentGuilds.map(g => `
-    <div class="server${g.id === currentGuildId ? " active" : ""}" data-guild="${g.id}" onclick="selectServer('${g.id}')">
-      <div class="server-icon" ${g.icon_url ? `style="background-image:url(${g.icon_url});background-size:cover"` : ""}>${g.icon_url ? "" : initials(g.name)}</div>
-      <div><b>${g.name}</b></div>
-    </div>
-  `).join("");
-}
-
-function selectServer(id) {
-  currentGuildId = id;
-  localStorage.setItem("buii-last-guild", id);
-  document.querySelectorAll(".server").forEach(el => el.classList.toggle("active", el.dataset.guild === id));
-  const g = currentGuilds.find(g => g.id === id);
-  if (g) {
-    document.getElementById("heroServer").textContent = g.name;
-    const icon = document.getElementById("heroServerIcon");
-    if (g.icon_url) { icon.style.backgroundImage = `url(${g.icon_url})`; icon.style.backgroundSize = "cover"; icon.textContent = ""; }
-    else { icon.textContent = initials(g.name); }
-  }
-  loadOverview(id);
-  loadGrowthChart(id);
-  loadLeaderboard(id);
-  loadMusicLeaderboard(id);
-  loadConfig(id);
-  loadRecentJoins(id);
-  toast((g ? g.name : "Server") + " selected");
-}
-
-/* =====================================================
-   DATA LOADERS
-   ===================================================== */
-async function loadOverview(guildId) {
-  if (!guildId) return;
-  const res = await fetch(`/api/guilds/${guildId}/overview`);
-  if (!res.ok) return;
-  const d = await res.json();
-  document.getElementById("statMembers").textContent = fmtNum(d.guild && d.guild.member_count);
-  document.getElementById("statJoins24h").textContent = fmtNum(d.joins_24h);
-  document.getElementById("statJoinsTotal").textContent = fmtNum(d.total_joins) + " all-time";
-  document.getElementById("statRisk").textContent = fmtNum(d.extreme_risk_count);
-  document.getElementById("statLatency").textContent = d.bot_latency_ms !== null ? d.bot_latency_ms + "ms" : "—";
-
-  document.getElementById("anaMembers").textContent = fmtNum(d.guild && d.guild.member_count);
-  document.getElementById("anaTotalJoins").textContent = fmtNum(d.total_joins);
-  document.getElementById("anaJoins24h").textContent = fmtNum(d.joins_24h);
-  document.getElementById("anaRisk").textContent = fmtNum(d.extreme_risk_count);
-  document.getElementById("healthStatus").textContent = "Connected";
-  document.getElementById("healthTrend").textContent = "Operational";
-  document.getElementById("healthLatency").textContent = d.bot_latency_ms !== null ? d.bot_latency_ms + "ms" : "—";
-  document.getElementById("healthTopCode").textContent = (d.top_invite_codes && d.top_invite_codes[0]) ? `${d.top_invite_codes[0].code} (${d.top_invite_codes[0].uses})` : "—";
-}
-
-async function loadGrowthChart(guildId) {
-  if (!guildId) return;
-  const days = document.getElementById("growthPeriod").value || 30;
-  const res = await fetch(`/api/guilds/${guildId}/growth?days=${days}`);
-  if (!res.ok) return;
-  const d = await res.json();
-  const series = d.days || [];
-  const max = Math.max(1, ...series.map(x => x.joins));
-  const total = series.reduce((a, x) => a + x.joins, 0);
-  document.getElementById("growthTotal").textContent = "+" + fmtNum(total);
-  document.getElementById("growthSubtitle").textContent = `Last ${days} days`;
-  document.getElementById("growthChart").innerHTML = series.map(x =>
-    `<span style="height:${Math.max(4, Math.round(x.joins / max * 100))}%" title="${x.date}: ${x.joins} joins"></span>`
-  ).join("");
-  const labels = document.getElementById("growthLabels");
-  if (series.length) {
-    const fmt = s => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    labels.innerHTML = `<span>${fmt(series[0].date)}</span><span>${fmt(series[Math.floor(series.length / 2)].date)}</span><span>${fmt(series[series.length - 1].date)}</span>`;
-  }
-}
-
-function rankingRows(items, labelKey, valueKey, formatValue) {
-  const max = Math.max(1, ...items.map(x => x[valueKey]));
-  return items.slice(0, 8).map((x, i) => `
-    <div class="ranking-row">
-      <span>${String(i + 1).padStart(2, "0")}</span>
-      <strong>${x[labelKey]}</strong>
-      <div class="ranking-bar"><i style="width:${Math.round(x[valueKey] / max * 100)}%"></i></div>
-      <b>${formatValue ? formatValue(x[valueKey]) : fmtNum(x[valueKey])}</b>
-    </div>
-  `).join("");
-}
-
-async function loadLeaderboard(guildId) {
-  if (!guildId) return;
-  const res = await fetch(`/api/guilds/${guildId}/leaderboard`);
-  if (!res.ok) return;
-  const d = await res.json();
-  const rows = d.leaderboard || [];
-  const html = rows.length ? rankingRows(rows, "inviter", "joins") : '<div class="muted" style="padding:8px 0">No tracked invites yet.</div>';
-  document.getElementById("homeLeaderboard").innerHTML = html;
-  document.getElementById("statsLeaderboard").innerHTML = html;
-}
-
-async function loadMusicLeaderboard(guildId) {
-  if (!guildId) return;
-  const res = await fetch(`/api/guilds/${guildId}/music-leaderboard`);
-  if (!res.ok) return;
-  const d = await res.json();
-  const rows = (d.songs || []).map(s => ({ label: s.title + (s.artist ? " — " + s.artist : ""), avg_score: s.avg_score }));
-  document.getElementById("musicLeaderboard").innerHTML = rows.length
-    ? rankingRows(rows, "label", "avg_score", v => v.toFixed(1) + "/10")
-    : '<div class="muted" style="padding:8px 0">No rated songs with 2+ votes yet.</div>';
-}
-
-async function loadRecentJoins(guildId) {
-  if (!guildId) return;
-  const res = await fetch(`/api/guilds/${guildId}/recent-joins`);
-  if (!res.ok) return;
-  const d = await res.json();
-  const rows = d.joins || [];
-  document.getElementById("notificationCount").textContent = rows.length ? `${rows.length} recent` : "No recent joins";
-  document.getElementById("notificationDot").classList.toggle("show", rows.length > 0);
-  const icon = "✦";
-  const listHtml = rows.length ? rows.map(j => `
-    <div class="notification" data-notification>
-      <div class="notification-icon">${icon}</div>
-      <div class="notification-content"><strong>${j.user_name}</strong><p>Invited by ${j.inviter_name}</p><span>${j.join_date}</span></div>
-    </div>`).join("") : '<div class="muted" style="padding:12px">No joins recorded yet.</div>';
-  document.getElementById("notificationList").innerHTML = listHtml;
-  document.getElementById("activityList").innerHTML = rows.length ? rows.map(j => `
-    <div class="activity-row">
-      <div class="activity-icon">${icon}</div>
-      <div><strong>${j.user_name}</strong><small>Invited by ${j.inviter_name} · code ${j.invite_code}</small></div>
-      <span class="time">${j.join_date}</span>
-    </div>`).join("") : '<div class="muted" style="padding:8px 0">No joins recorded yet.</div>';
-}
-
-async function loadConfig(guildId) {
-  if (!guildId) return;
-  const res = await fetch(`/api/guilds/${guildId}/config`);
-  if (!res.ok) return;
-  const d = await res.json();
-
-  document.getElementById("cfgPrefix").value = d.prefix || "";
-
-  const fillSelect = (id, options, current) => {
-    const sel = document.getElementById(id);
-    const placeholder = sel.options[0];
-    sel.innerHTML = "";
-    sel.appendChild(placeholder);
-    options.forEach(o => {
-      const opt = document.createElement("option");
-      opt.value = o.id; opt.textContent = o.name;
-      if (current && current.id === o.id) opt.selected = true;
-      sel.appendChild(opt);
-    });
-  };
-
-  fillSelect("cfgLogChannel", d.channels || [], d.log_channel);
-  fillSelect("cfgMusicChannel", d.channels || [], d.music_channel);
-  fillSelect("cfgAlertRole", d.roles || [], d.alert_role);
-  fillSelect("cfgModRole", d.roles || [], d.mod_role);
-  fillSelect("cfgMusicRole", d.roles || [], d.music_role);
-  document.getElementById("cfgLockSeconds").value = d.music_lock_seconds || 0;
-
-  document.getElementById("cfgLogStatus").textContent = d.log_channel ? "#" + d.log_channel.name : "Not set (falls back to #welcome)";
-  document.getElementById("cfgAlertStatus").textContent = d.alert_role ? d.alert_role.name : "Not set";
-  document.getElementById("cfgModStatus").textContent = d.mod_role ? d.mod_role.name : "Not set";
-  document.getElementById("cfgMusicChanStatus").textContent = d.music_channel ? "#" + d.music_channel.name : "Any channel";
-  document.getElementById("cfgMusicRoleStatus").textContent = d.music_role ? d.music_role.name : "Not set";
-  document.getElementById("cfgLockStatus").textContent = d.music_lock_seconds ? d.music_lock_seconds + "s lock" : "Disabled";
-}
-
-async function saveConfigField(field, value) {
-  if (!currentGuildId) return;
-  const res = await fetch(`/api/guilds/${currentGuildId}/config`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ [field]: value }),
-  });
-  if (res.ok) {
-    toast("Saved");
-    loadConfig(currentGuildId);
-  } else {
-    const d = await res.json().catch(() => ({}));
-    toast(d.error || "Save failed");
-  }
-}
-
-async function loadCommands() {
-  const res = await fetch("/api/commands");
-  if (!res.ok) return;
-  const d = await res.json();
-  allCommands = d.commands || [];
-  renderCommands(allCommands);
-}
-
-function renderCommands(commands) {
-  const symbol = { music: "♪", growth: "↗", staff: "◈", admin: "⚙" };
-  document.getElementById("commandList").innerHTML = commands.map(c => `
-    <div class="command-card" data-name="${c.name}" data-category="${c.category}">
-      <div class="command-main">
-        <div class="command-symbol">${symbol[c.category] || "?"}</div>
-        <div><h3>/${c.name}</h3><p>${c.description}</p><span class="command-category">${c.category}</span></div>
-      </div>
-    </div>
-  `).join("");
-}
-
-function filterCommands() {
-  const search = document.getElementById("commandSearch").value.toLowerCase();
-  const category = document.getElementById("commandCategory").value;
-  document.querySelectorAll(".command-card").forEach(card => {
-    const matches = card.dataset.name.toLowerCase().includes(search) && (category === "all" || card.dataset.category === category);
-    card.style.display = matches ? "flex" : "none";
-  });
-}
-
-/* =====================================================
-   PAGE NAVIGATION
-   ===================================================== */
-const pages = ["home", "commands", "config", "stats"];
-function showPage(page) {
-  if (!pages.includes(page)) page = "home";
-  document.querySelectorAll(".page").forEach(s => s.classList.remove("active-page"));
-  const target = document.getElementById("page-" + page);
-  if (target) target.classList.add("active-page");
-  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
-  document.querySelectorAll(".mobile-nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
-  history.replaceState(null, "", "#" + page);
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
-document.querySelectorAll("[data-page]").forEach(btn => btn.addEventListener("click", () => { showPage(btn.dataset.page); closeMenus(); }));
-
-/* =====================================================
-   TOAST
-   ===================================================== */
-function toast(message) {
-  const el = document.getElementById("toast");
-  el.textContent = message;
-  el.classList.add("show");
-  clearTimeout(window.toastTimer);
-  window.toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
-}
-
-/* =====================================================
-   MENUS
-   ===================================================== */
-const profileBtn = document.getElementById("profileBtn");
-const profileMenu = document.getElementById("profileMenu");
-const notificationBtn = document.getElementById("notificationBtn");
-const notificationMenu = document.getElementById("notificationsMenu");
-const themeMenu = document.getElementById("themeMenu");
-
-profileBtn.addEventListener("click", e => {
-  e.stopPropagation();
-  const open = profileMenu.classList.toggle("open");
-  profileBtn.setAttribute("aria-expanded", open);
-  if (open) { notificationMenu.classList.remove("open"); notificationBtn.setAttribute("aria-expanded", "false"); }
-});
-notificationBtn.addEventListener("click", e => {
-  e.stopPropagation();
-  const open = notificationMenu.classList.toggle("open");
-  notificationBtn.setAttribute("aria-expanded", open);
-  if (open) { profileMenu.classList.remove("open"); profileBtn.setAttribute("aria-expanded", "false"); }
-});
-function closeMenus() {
-  profileMenu.classList.remove("open");
-  notificationMenu.classList.remove("open");
-  themeMenu.classList.remove("open");
-  profileBtn.setAttribute("aria-expanded", "false");
-  notificationBtn.setAttribute("aria-expanded", "false");
-}
-document.addEventListener("click", e => {
-  if (!e.target.closest(".menu-wrapper") && !e.target.closest("#themeMenu") && e.target.id !== "themeBtn") closeMenus();
-});
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
-
-/* =====================================================
-   THEMES (unchanged from the original template)
-   ===================================================== */
-const themes = [
-  ["default", "AMOLED", "#ffffff"], ["midnight", "Midnight", "#8b7cff"], ["ocean", "Ocean", "#087f91"],
-  ["lavender", "Lavender", "#8254d6"], ["sunset", "Sunset", "#e64c35"], ["graphite", "Graphite", "#e9eaec"],
-  ["forest", "Forest Night", "#64d58d"], ["paper", "Paper + Orange", "#ff5b22"], ["rose", "Rose", "#e85d8b"],
-  ["cyber", "Cyber", "#35e6ff"], ["cherry", "Cherry", "#ff5470"], ["sapphire", "Sapphire", "#4d9cff"],
-  ["matcha", "Matcha", "#6c9d45"], ["mono", "Mono", "#111111"],
-];
-const root = document.documentElement;
-const themeOptions = document.getElementById("themeOptions");
-themes.forEach(([id, name, color]) => {
-  const button = document.createElement("button");
-  button.className = "theme-option";
-  button.dataset.theme = id;
-  button.innerHTML = `<span class="swatch" style="--swatch:${color}"></span><span>${name}</span>`;
-  button.addEventListener("click", () => { applyTheme(id); themeMenu.classList.remove("open"); toast(name + " theme applied"); });
-  themeOptions.appendChild(button);
-});
-function applyTheme(theme) {
-  if (!theme || theme === "default") root.removeAttribute("data-theme");
-  else root.dataset.theme = theme;
-  localStorage.setItem("buii-theme", theme || "default");
-  document.querySelectorAll(".theme-option").forEach(o => o.classList.toggle("active", o.dataset.theme === (theme || "default")));
-}
-applyTheme(localStorage.getItem("buii-theme") || "default");
-document.getElementById("themeBtn").addEventListener("click", e => {
-  e.stopPropagation();
-  themeMenu.classList.toggle("open");
-  profileMenu.classList.remove("open");
-  notificationMenu.classList.remove("open");
-});
-
-boot();
-</script>
+<script src="./js/app.js?v=ux-20261004-widget-edit2" defer></script>
 </body>
 </html>
