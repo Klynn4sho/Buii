@@ -75,7 +75,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             self.member_snapshot_task.cancel()
 
     async def snapshot_member(self, member: discord.Member, is_member: bool = True):
-        roles = [role.name for role in member.roles if not role.is_default()]
+        # Store IDs so offline member cards can still render clickable role mentions.\n        roles = [str(role.id) for role in member.roles if not role.is_default()]
         badges = []
         try:
             for item in member.public_flags.all():
@@ -415,9 +415,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
         saved_roles = (snapshot or {}).get('roles') or []
         if live_member:
-            role_text = ', '.join(role.name for role in live_member.roles if not role.is_default()) or 'None recorded'
+            role_text = ', '.join(role.mention for role in live_member.roles if not role.is_default()) or 'None recorded'
         else:
-            role_text = ', '.join(saved_roles) if saved_roles else 'None recorded'
+            saved_mentions = [
+                f'<@&{role}>' if str(role).isdigit() else str(role)
+                for role in saved_roles
+            ]
+            role_text = ', '.join(saved_mentions) if saved_mentions else 'None recorded'
         if len(role_text) > 850:
             role_text = role_text[:847] + '...'
         status = '✅ In this server' if live_member else '⚪ Not currently in this server'
