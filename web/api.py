@@ -12,14 +12,16 @@ change made from the dashboard calls the identical `_raw_set_*` function
 the dashboard can never drift out of sync with each other.
 """
 
+import csv
 import functools
+import io
 import logging
 import re
 import secrets
 from urllib.parse import quote
 
 import requests
-from flask import Blueprint, current_app, jsonify, redirect, request, session
+from flask import Blueprint, Response, current_app, jsonify, redirect, request, session
 
 from core import database
 from core.config import DASHBOARD_REQUIRED_PERMS, SPOTIFY_PLAYLIST_ID
@@ -220,6 +222,9 @@ def guild_analytics(guild_id):
     returning = data["returning"] or {}
     queue = data["queue"] or {}
     ratings = data["ratings"] or {}
+    telemetry = database._raw_get_dashboard_telemetry(int(guild_id))
+    command_totals = telemetry["commands"] or {}
+    sync = telemetry["sync"] or {}
     return jsonify({
         "growth": {
             "current_joins": int(growth.get("current_joins") or 0),
@@ -246,6 +251,21 @@ def guild_analytics(guild_id):
             "good": int(ratings.get("good") or 0),
             "excellent": int(ratings.get("excellent") or 0),
             "total": int(ratings.get("total") or 0),
+        },
+        "telemetry": {
+            "commands_today": int(command_totals.get("commands_today") or 0),
+            "command_errors": int(command_totals.get("command_errors") or 0),
+            "most_used_command": telemetry["most_used"].get("name") if telemetry["most_used"] else None,
+            "sync_failures": int(sync.get("sync_failures") or 0),
+            "sync_attempts": int(sync.get("sync_attempts") or 0),
+            "admin_events": [
+                {"name": row["name"], "details": row["details"], "created_at": row["created_at"].isoformat()}
+                for row in telemetry["admin_events"]
+            ],
+            "providers": [
+                {"source": row["source"], "songs": int(row["songs"]), "synced": int(row["synced"] or 0)}
+                for row in telemetry["providers"]
+            ],
         },
     })
 
@@ -327,6 +347,34 @@ def guild_music_insights(guild_id):
             "last_added": sync.get("last_added").isoformat() if sync.get("last_added") else None,
         },
     })
+
+
+@bp.route("/api/guilds/<guild_id>/exports/<kind>")
+@guild_access_required
+def guild_export(guild_id, kind):
+    if kind not in {"joins", "songs", "activity"}:
+        return jsonify({"error": "Unknown export type"}), 404
+    gid = int(guild_id)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    if kind == "joins":
+        rows = database._raw_get_joins_in_range(gid, limit=10000, newest_first=False)
+        writer.writerow(["user_id", "user_name", "inviter_name", "invite_code", "join_date", "account_age_days"])
+        writer.writerows(rows)
+    elif kind == "songs":
+        rows = database._raw_get_music_log(gid, limit=10000)
+        writer.writerow(["id", "song_number", "title", "artist", "source", "requested_by", "created_at", "synced", "closed"])
+        for row in rows:
+            writer.writerow([row["id"], row["song_number"], row["title"], row["artist"], row["source"],
+                             row["requested_by_name"], row["created_at"], row["synced"], row["closed"]])
+    else:
+        rows = database._raw_get_dashboard_telemetry(gid)["admin_events"]
+        writer.writerow(["event_type", "name", "success", "details", "created_at"])
+        for row in rows:
+            writer.writerow([row["event_type"], row["name"], row["success"], row["details"], row["created_at"]])
+    response = Response(buffer.getvalue(), mimetype="text/csv")
+    response.headers["Content-Disposition"] = f"attachment; filename=buii-{kind}-{gid}.csv"
+    return response
 
 
 @bp.route("/api/guilds/<guild_id>/config")
