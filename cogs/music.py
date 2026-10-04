@@ -450,7 +450,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         )
         lines.extend([
             "",
-            f"**Sync rules** · locked for {RATING_WINDOW_HOURS}h · more than 4 votes · average ≥ 7.0",
+            f"**Sync rules** · locked for {RATING_WINDOW_HOURS}h · at least 4 votes · average ≥ 7.0",
             "-# Access and refresh tokens are never displayed.",
             footer_line("Spotify Integration"),
         ])
