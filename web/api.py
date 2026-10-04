@@ -349,6 +349,7 @@ def guild_music_insights(guild_id):
              "last_requested": r["last_requested"].isoformat() if r["last_requested"] else None}
             for r in data["requesters"]
         ],
+        "spotify_premium": spotify_premium_enabled(),
         "sync": {
             "playlist_configured": bool(SPOTIFY_PLAYLIST_ID) and spotify_premium_enabled(),
             "total": int(sync.get("total") or 0),
