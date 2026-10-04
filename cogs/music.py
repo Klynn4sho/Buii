@@ -207,7 +207,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         except Exception:
             logger.debug("Non-fatal exception suppressed", exc_info=True)
 
-    async def post_song(self, channel, source, url, title, artist: discord.abc.User,
+    async def post_song(self, channel, source, url, title, artist, requester: discord.abc.User,
                          guild_id: int, channel_id: int, cover_url=None, preview_url=None):
         if int(guild_id or 0) != MUSIC_GUILD_ID:
             await channel.send(
