@@ -300,7 +300,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
-    @commands.hybrid_command(name="testjoin", description="Simulate a member join event to test and preview the join alert layout.")
+    @commands.hybrid_command(name="testjoin", aliases=["tj"], description="Simulate a member join event to test and preview the join alert layout.")
     @has_mod_permission()
     async def testjoin(self, ctx: commands.Context, account_age_days: int = 2):
         if ctx.interaction:
@@ -334,7 +334,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @commands.hybrid_command(name="analytics", aliases=["growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
+    @commands.hybrid_command(name="analytics", aliases=["an", "growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
     async def analytics(self, ctx: commands.Context):
         totals, left_count, top_inviters = await database.async_get_growth_analytics(ctx.guild.id)
         total = int(totals["total_joins"] or 0)
@@ -360,7 +360,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         lines.append(footer_line("Growth Analytics"))
         await ctx.send(view=SimpleLayout("\n".join(lines)))
 
-    @commands.hybrid_command(name="leaderboard", aliases=["lb"], description="Displays top inviters based on recorded join history.")
+    @commands.hybrid_command(name="leaderboard", aliases=["lb", "top"], description="Displays top inviters based on recorded join history.")
     async def leaderboard(self, ctx: commands.Context):
         results = await database.async_get_leaderboard(ctx.guild.id, limit=10)
 
@@ -379,7 +379,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await ctx.send(view=SimpleLayout("\n".join(lines)))
 
     @commands.hybrid_command(
-        name='userinfo',
+        name='userinfo', aliases=['ui', 'whois'],
         aliases=['user'],
         description='View saved profile and membership information for a user.',
     )
@@ -471,7 +471,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             allowed_mentions=discord.AllowedMentions(users=False, roles=False),
             ephemeral=bool(ctx.interaction),
         )
-    @commands.hybrid_command(name="invites", description="View a member's invite history and stats.")
+    @commands.hybrid_command(name="invites", aliases=["iv"], description="View a member's invite history and stats.")
     async def invites(self, ctx: commands.Context, member: discord.Member = None):
         member = member or ctx.author
         totals, left_count, recent = await database.async_get_inviter_stats(ctx.guild.id, member.name)
@@ -503,7 +503,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await ctx.send(view=view, file=view.file)
 
     @commands.hybrid_command(
-        name="inviteinfo",
+        name="inviteinfo", aliases=["ii", "invitecode", "codeinfo"],
         aliases=["invitecode", "codeinfo"],
         description="Inspect recorded uses, attribution, and invitees for an invite code.",
     )
@@ -546,7 +546,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         ])
         await ctx.send(view=SimpleLayout("\n".join(lines)))
 
-    @commands.hybrid_command(name="memberhistory", aliases=["joinhistory"], description="Show saved joins and leaves for a member.")
+    @commands.hybrid_command(name="memberhistory", aliases=["mh", "joinhistory"], description="Show saved joins and leaves for a member.")
     @discord.app_commands.describe(user="The member or user whose history you want to inspect")
     async def memberhistory(self, ctx: commands.Context, user: discord.User = None):
         target = user or ctx.author
@@ -572,7 +572,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         lines.append(footer_line("Persistent Member Records"))
         await ctx.send(view=SimpleLayout("\n".join(lines)))
 
-    @commands.hybrid_command(name="statspanel", aliases=["sp"], description="Deploys an auto-refreshing live server growth dashboard.")
+    @commands.hybrid_command(name="statspanel", aliases=["stats", "sp"], description="Deploys an auto-refreshing live server growth dashboard.")
     @has_mod_permission()
     async def statspanel(self, ctx: commands.Context):
         if ctx.interaction:
@@ -592,7 +592,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         panel_message = await ctx.send(view=view, file=view.file)
         await database.async_save_panel_config(ctx.guild.id, ctx.channel.id, panel_message.id)
 
-    @commands.hybrid_command(name="graph", aliases=["g"], description="Displays daily growth trend charts.")
+    @commands.hybrid_command(name="graph", aliases=["gg", "g"], description="Displays daily growth trend charts.")
     @has_mod_permission()
     async def graph(self, ctx: commands.Context, days: int = 30):
         if ctx.interaction:
@@ -617,7 +617,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             text = f"🚨 **ALERT ROLE SET**\nWill now ping {role.name} when an extreme-risk (new account, <7d old) join is detected."
         await ctx.send(view=SimpleLayout(text))
 
-    @commands.hybrid_command(name="setmodrole", description="Set a role that can manage bot config commands without full Manage Server permission.")
+    @commands.hybrid_command(name="setmodrole", aliases=["smrole"], description="Set a role that can manage bot config commands without full Manage Server permission.")
     @commands.has_permissions(administrator=True)
     async def setmodrole(self, ctx: commands.Context, role: discord.Role = None):
         # Deliberately administrator-gated, not @has_mod_permission() — a
@@ -630,7 +630,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             text = f"🛠️ **MOD ROLE SET**\n{role.name} can now use bot config commands (setlog, setprefix, music settings, etc.) without needing Manage Server."
         await ctx.send(view=SimpleLayout(text))
 
-    @commands.hybrid_command(name="setprefix", aliases=["pfx"], description="Modify server command prefix.")
+    @commands.hybrid_command(name="setprefix", aliases=["prefix", "pfx"], description="Modify server command prefix.")
     @has_mod_permission()
     async def setprefix(self, ctx: commands.Context, new_prefix: str):
         if len(new_prefix) > 5:
