@@ -239,11 +239,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
     async def post_song(self, channel, source, url, title, artist, requester: discord.abc.User,
                          guild_id: int, channel_id: int, cover_url=None, preview_url=None):
-        if int(guild_id or 0) != MUSIC_GUILD_ID:
-            await channel.send(
-                view=notice("❌ Music submissions are enabled only in the configured music server."),
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
+        if not guild_id:
             return None
         if not preview_url and title:
             q = f"{artist} {title}" if artist else title
@@ -303,8 +299,8 @@ class MusicCog(commands.Cog, name="MusicCog"):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        if message.guild.id != MUSIC_GUILD_ID:
-            return
+        # Music submissions are enabled in every server. Per-server channel,
+        # role, lock, and song rows are resolved from the message guild.
 
         source, url = find_music_link(message.content)
         if source:
