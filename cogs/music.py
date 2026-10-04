@@ -503,7 +503,6 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
     @commands.hybrid_command(
         name="musicprofile", aliases=["mp", "myratings"],
-        aliases=["myratings"],
         description="View your music profile, or another member's profile.",
     )
     @app_commands.describe(member="The member whose music profile you want to view")
