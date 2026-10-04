@@ -449,6 +449,44 @@ async def _get_spotify_user_token(session: aiohttp.ClientSession, force_refresh:
     return SPOTIFY_USER_TOKEN
 
 
+_spotify_premium_cache = {"value": None, "expires_at": 0}
+
+
+async def spotify_account_is_premium(session: aiohttp.ClientSession, force_refresh: bool = False) -> bool:
+    """Return whether the configured Spotify user account is Premium.
+
+    Spotify playlist access is account-gated. Fail closed when the account,
+    token, or Spotify API cannot confirm Premium status.
+    """
+    now = asyncio.get_event_loop().time()
+    if not force_refresh and now < _spotify_premium_cache["expires_at"]:
+        return bool(_spotify_premium_cache["value"])
+
+    token = await _get_spotify_user_token(session, force_refresh=force_refresh)
+    if not token:
+        _spotify_premium_cache.update(value=False, expires_at=now + 300)
+        return False
+    try:
+        async with session.get(
+            "https://api.spotify.com/v1/me",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=aiohttp.ClientTimeout(total=8),
+        ) as resp:
+            if resp.status != 200:
+                body = (await resp.text())[:240]
+                logger.warning("Spotify Premium check returned HTTP %s: %s", resp.status, body)
+                _spotify_premium_cache.update(value=False, expires_at=now + 300)
+                return False
+            data = await resp.json(content_type=None)
+            premium = (data.get("product") or "").casefold() == "premium"
+            _spotify_premium_cache.update(value=premium, expires_at=now + 900)
+            return premium
+    except Exception:
+        logger.exception("Spotify Premium check failed")
+        _spotify_premium_cache.update(value=False, expires_at=now + 300)
+        return False
+
+
 _spotify_token_cache = {"token": None, "expires_at": 0}
 
 
