@@ -1675,6 +1675,54 @@ async def count_member_ratings(guild_id, user_id):
     return await asyncio.to_thread(_raw_count_member_ratings, guild_id, user_id)
 
 
+def _raw_get_member_requested_songs(guild_id, user_id, limit=None, offset=0):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        query = """
+            SELECT song_number, title, artist, created_at, closed, synced
+            FROM songs
+            WHERE guild_id = %s AND requested_by_id = %s
+            ORDER BY song_number ASC
+        """
+        params = [guild_id, user_id]
+        if limit is not None:
+            query += " LIMIT %s OFFSET %s"
+            params.extend([max(1, min(int(limit), 10000)), max(0, int(offset))])
+        cursor.execute(query, tuple(params))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+def _raw_count_member_requested_songs(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT COUNT(*)
+            FROM songs
+            WHERE guild_id = %s AND requested_by_id = %s;
+        """, (guild_id, user_id))
+        count = cursor.fetchone()[0]
+        cursor.close()
+        return count
+    finally:
+        release_db_conn(conn)
+
+
+async def get_member_requested_songs(guild_id, user_id, limit=None, offset=0):
+    return await asyncio.to_thread(
+        _raw_get_member_requested_songs, guild_id, user_id, limit, offset
+    )
+
+
+async def count_member_requested_songs(guild_id, user_id):
+    return await asyncio.to_thread(_raw_count_member_requested_songs, guild_id, user_id)
+
+
 
 def _raw_get_music_insights(guild_id, limit=5):
     conn = get_db_conn()
