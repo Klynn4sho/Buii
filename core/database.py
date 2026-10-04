@@ -116,7 +116,8 @@ def _raw_init_db():
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (guild_id, user_id)
             );
-        """)      cursor.execute("""
+        """)
+        cursor.execute("""
             CREATE INDEX IF NOT EXISTS dashboard_events_guild_date_idx
             ON dashboard_events (guild_id, created_at DESC);
         """)
