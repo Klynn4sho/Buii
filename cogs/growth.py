@@ -379,8 +379,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await ctx.send(view=SimpleLayout("\n".join(lines)))
 
     @commands.hybrid_command(
-        name='userinfo', aliases=['ui', 'whois'],
-        aliases=['user'],
+        name='userinfo', aliases=['ui', 'whois', 'user'],
         description='View saved profile and membership information for a user.',
     )
     @discord.app_commands.describe(user='The member or user to inspect')
