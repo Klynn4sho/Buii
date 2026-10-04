@@ -32,6 +32,7 @@ COMMANDS = [
     {"name": "userinfo", "category": "growth", "description": "View saved profile and membership information for a user."},
     {"name": "memberhistory", "aliases": ["joinhistory"], "category": "growth", "description": "Show saved joins and leaves for a member."},
     {"name": "invites", "category": "growth", "description": "View a member's invite history and stats."},
+    {"name": "inviteinfo", "aliases": ["invitecode", "codeinfo"], "category": "growth", "description": "Inspect recorded uses, attribution, and invitees for an invite code."},
     {"name": "statspanel", "category": "growth", "description": "Deploy an auto-refreshing live server growth dashboard."},
     {"name": "graph", "category": "growth", "description": "Display daily growth trend charts."},
     {"name": "testjoin", "category": "growth", "description": "Preview the join-risk alert layout."},
