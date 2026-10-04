@@ -603,13 +603,14 @@ class MusicCog(commands.Cog, name="MusicCog"):
     async def musicprofile(self, ctx: commands.Context, member: discord.Member = None):
         target = member or ctx.author
         stats, top_rated = await database.get_user_stats(ctx.guild.id, target.id)
-        if not stats or stats["total"] == 0:
+        requested_total = await database.count_member_requested_songs(ctx.guild.id, target.id)
+        if (not stats or stats["total"] == 0) and requested_total == 0:
             owner = "You haven't" if target.id == ctx.author.id else f"{target.display_name} hasn't"
-            await ctx.send(view=notice(f"❌ {owner} rated any songs in this server yet!"), ephemeral=True)
+            await ctx.send(view=notice(f"❌ {owner} rated or requested any songs in this server yet!"), ephemeral=True)
             return
 
-        avg_score = stats["avg_given"] or 0.0
-        total_votes = stats["total"]
+        avg_score = (stats["avg_given"] or 0.0) if stats else 0.0
+        total_votes = stats["total"] if stats else 0
         possessive = "Your" if target.id == ctx.author.id else f"{target.display_name}'s"
 
         text = (
@@ -626,7 +627,6 @@ class MusicCog(commands.Cog, name="MusicCog"):
             text += "\n**Highest Rated Tracks**\n" + "\n".join(lines) + "\n"
         text += footer_line("Music Profile")
 
-        requested_total = await database.count_member_requested_songs(ctx.guild.id, target.id)
         await ctx.send(
             view=MusicProfileView(
                 ctx.guild.id,
