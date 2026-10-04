@@ -28,3 +28,17 @@ def has_mod_permission():
             return True
         raise commands.MissingPermissions(["manage_guild"])
     return commands.check(predicate)
+
+def has_admin_permission():
+    """Passes for administrators or the configured bypass user."""
+    async def predicate(ctx: commands.Context) -> bool:
+        if ctx.guild is None:
+            return False
+        if BYPASS_USER_ID and ctx.author.id == BYPASS_USER_ID:
+            return True
+        perms = ctx.author.guild_permissions
+        if perms.administrator:
+            return True
+        raise commands.MissingPermissions(["administrator"])
+    return commands.check(predicate)
+
