@@ -108,7 +108,15 @@ def _raw_init_db():
                 checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
         """)
+  
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS vote_blacklist (
+                guild_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, user_id)
+            );
+        """)      cursor.execute("""
             CREATE INDEX IF NOT EXISTS dashboard_events_guild_date_idx
             ON dashboard_events (guild_id, created_at DESC);
         """)
@@ -1504,6 +1512,72 @@ def _raw_get_music_log(guild_id, limit=25):
 
 async def get_music_log(guild_id: int, limit: int = 25):
     return await asyncio.to_thread(_raw_get_music_log, guild_id, limit)
+
+
+
+
+def _raw_set_vote_blacklist(guild_id, user_id, blocked=True):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        if blocked:
+            cursor.execute("""
+                INSERT INTO vote_blacklist (guild_id, user_id)
+                VALUES (%s, %s) ON CONFLICT DO NOTHING;
+            """, (str(guild_id), str(user_id)))
+        else:
+            cursor.execute("""
+                DELETE FROM vote_blacklist
+                WHERE guild_id = %s AND user_id = %s;
+            """, (str(guild_id), str(user_id)))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+def _raw_is_vote_blacklisted(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT 1 FROM vote_blacklist
+            WHERE guild_id = %s AND user_id = %s;
+        """, (str(guild_id), str(user_id)))
+        blocked = cursor.fetchone() is not None
+        cursor.close()
+        return blocked
+    finally:
+        release_db_conn(conn)
+
+
+def _raw_get_vote_blacklist(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT user_id, created_at
+            FROM vote_blacklist
+            WHERE guild_id = %s
+            ORDER BY created_at ASC;
+        """, (str(guild_id),))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def is_vote_blacklisted(guild_id, user_id):
+    return await asyncio.to_thread(_raw_is_vote_blacklisted, guild_id, user_id)
+
+
+async def set_vote_blacklist(guild_id, user_id, blocked=True):
+    await asyncio.to_thread(_raw_set_vote_blacklist, guild_id, user_id, blocked)
+
+
+async def get_vote_blacklist(guild_id):
+    return await asyncio.to_thread(_raw_get_vote_blacklist, guild_id)
 
 
 
