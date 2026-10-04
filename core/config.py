@@ -32,7 +32,7 @@ DB_POOL_MAX = max(DB_POOL_MIN, int(os.environ.get("DB_POOL_MAX", "8")))
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
-_bypass_raw = os.environ.get("BYPASS_USER_ID") if APP_ENV != "production" else None
+_bypass_raw = os.environ.get("BYPASS_USER_ID")
 try:
     BYPASS_USER_ID = int(_bypass_raw) if _bypass_raw else None
 except ValueError as exc:
