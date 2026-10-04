@@ -35,7 +35,7 @@ from discord import app_commands, ui
 from discord.ext import commands
 
 from core import database
-from core.components import notice, SimpleLayout
+from core.components import notice
 from core.config import (
     APP_ENV, BOT_TOKEN, DEFAULT_PREFIX, BYPASS_USER_ID,
     DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI,
@@ -93,35 +93,6 @@ class BuiiBot(commands.Bot):
         super().__init__(command_prefix=get_prefix, intents=intents, help_command=None)
         self.http_session: aiohttp.ClientSession = None  # type: ignore
         self.web_loop: asyncio.AbstractEventLoop = None  # type: ignore  # set in setup_hook()
-
-    def ensure_help_command(self):
-        """Keep prefix help available if the admin extension fails to load."""
-        if self.get_command("help") is not None:
-            return
-
-        @self.hybrid_command(
-            name="help",
-            aliases=["h"],
-            description="Show the available BUII commands.",
-        )
-        async def fallback_help(ctx: commands.Context):
-            prefix = await _command_prefix_for(ctx.message)
-            names = sorted({
-                command.qualified_name
-                for command in self.commands
-                if not command.hidden and command.name not in {"help"}
-            })
-            body = (
-                "## BUII Help\n"
-                + "Use " + prefix + "<command> or /command.\n\n"
-                + " · ".join(names)
-            )
-            await ctx.send(view=SimpleLayout(body))
-
-        logger.error(
-            "The admin extension did not register help; installed a fallback "
-            "prefix/slash help command."
-        )
 
     def audit_command_surface(self):
         """Log command coverage and duplicate registrations at startup."""
@@ -188,8 +159,6 @@ class BuiiBot(commands.Bot):
                 logger.info("Loaded extension: %s", extension)
             except Exception:
                 logger.exception("Failed to load extension: %s", extension)
-
-        self.ensure_help_command()
 
         self.audit_command_surface()
 
