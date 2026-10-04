@@ -531,69 +531,90 @@ class MusicCog(commands.Cog, name="MusicCog"):
     )
     @has_admin_permission()
     async def rebuildplaylist(self, ctx: commands.Context):
-        if ctx.guild.id != MUSIC_GUILD_ID:
-            await ctx.send(view=notice("❌ Playlist rebuild is enabled only in the configured music server."), ephemeral=True)
-            return
-        if not SPOTIFY_PLAYLIST_ID:
-            await ctx.send(view=notice("❌ No Spotify playlist is configured."), ephemeral=True)
-            return
+        stage = "starting"
+        try:
+            if ctx.guild.id != MUSIC_GUILD_ID:
+                await ctx.send(view=notice("❌ Playlist rebuild is enabled only in the configured music server."), ephemeral=True)
+                return
+            if not SPOTIFY_PLAYLIST_ID:
+                await ctx.send(view=notice("❌ No Spotify playlist is configured."), ephemeral=True)
+                return
 
-        await ctx.defer(ephemeral=True)
-        playlist_tracks = await spotify_playlist_tracks(self.bot.http_session)
-        if playlist_tracks is None:
+            await ctx.defer(ephemeral=True)
+            stage = "reading the Spotify playlist"
+            playlist_tracks = await spotify_playlist_tracks(self.bot.http_session)
+            if playlist_tracks is None:
+                await ctx.send(
+                    view=notice("❌ I couldn't read the configured Spotify playlist. Check the playlist access token and playlist ID."),
+                    ephemeral=True,
+                )
+                return
+
+            removed = 0
+            remove_failures = 0
+            stage = "removing existing playlist tracks"
+            for track in playlist_tracks:
+                track_url = f"https://open.spotify.com/track/{track['id']}"
+                if await remove_from_spotify(self.bot.http_session, track_url):
+                    removed += 1
+                else:
+                    remove_failures += 1
+
+            stage = "loading catalog songs"
+            candidates = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
+            for row in candidates:
+                await database.unmark_song_synced(MUSIC_GUILD_ID, row["id"])
+
+            added = 0
+            rejected = 0
+            add_failures = 0
+            stage = "adding qualifying songs"
+            for row in candidates:
+                song = await database.get_song(MUSIC_GUILD_ID, row["id"])
+                if not song or not song.get("closed"):
+                    rejected += 1
+                    continue
+                created_at = song.get("created_at")
+                if isinstance(created_at, str):
+                    created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                if created_at and created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=timezone.utc)
+                if not created_at or datetime.now(timezone.utc) - created_at < timedelta(hours=RATING_WINDOW_HOURS):
+                    rejected += 1
+                    continue
+                average, votes = await database.get_song_stats(MUSIC_GUILD_ID, row["id"])
+                if votes < 4 or average < 7.0:
+                    rejected += 1
+                    continue
+                if await sync_to_spotify(self.bot.http_session, row["url"]):
+                    await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
+                    added += 1
+                else:
+                    add_failures += 1
+
+            stage = "refreshing dashboard sync counts"
+            await self.reconcile_playlist_state()
             await ctx.send(
-                view=notice("❌ I couldn't read the configured Spotify playlist. Check the playlist access token and playlist ID."),
+                view=SimpleLayout(
+                    "## ✅ Playlist rebuilt\n"
+                    f"Removed existing tracks: **{removed}**\n"
+                    f"Added qualifying bot tracks: **{added}**\n"
+                    f"Skipped non-qualifying songs: **{rejected}**\n"
+                    f"Removal failures: **{remove_failures}** · Add failures: **{add_failures}**\n"
+                    + footer_line("Spotify Playlist Rebuild")
+                ),
                 ephemeral=True,
             )
-            return
+        except Exception:
+            logger.exception("[music] playlist rebuild failed during %s", stage)
+            try:
+                await ctx.send(
+                    view=notice(f"❌ Playlist rebuild failed while {stage}. The error was logged."),
+                    ephemeral=True,
+                )
+            except Exception:
+                logger.debug("Could not send playlist rebuild failure response", exc_info=True)
 
-        removed = 0
-        remove_failures = 0
-        for track in playlist_tracks:
-            track_url = f"https://open.spotify.com/track/{track['id']}"
-            if await remove_from_spotify(self.bot.http_session, track_url):
-                removed += 1
-            else:
-                remove_failures += 1
-
-        candidates = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
-        for row in candidates:
-            await database.unmark_song_synced(MUSIC_GUILD_ID, row["id"])
-
-        added = 0
-        rejected = 0
-        add_failures = 0
-        for row in candidates:
-            song = await database.get_song(MUSIC_GUILD_ID, row["id"])
-            if not song or not song.get("closed"):
-                rejected += 1
-                continue
-            created_at = song.get("created_at")
-            if not created_at or datetime.now(timezone.utc) - created_at < timedelta(hours=RATING_WINDOW_HOURS):
-                rejected += 1
-                continue
-            average, votes = await database.get_song_stats(MUSIC_GUILD_ID, row["id"])
-            if votes < 4 or average < 7.0:
-                rejected += 1
-                continue
-            if await sync_to_spotify(self.bot.http_session, row["url"]):
-                await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
-                added += 1
-            else:
-                add_failures += 1
-
-        await self.reconcile_playlist_state()
-        await ctx.send(
-            view=SimpleLayout(
-                "## ✅ Playlist rebuilt\n"
-                f"Removed existing tracks: **{removed}**\n"
-                f"Added qualifying bot tracks: **{added}**\n"
-                f"Skipped non-qualifying songs: **{rejected}**\n"
-                f"Removal failures: **{remove_failures}** · Add failures: **{add_failures}**\n"
-                + footer_line("Spotify Playlist Rebuild")
-            ),
-            ephemeral=True,
-        )
 
     @commands.hybrid_command(
         name="musicprofile", aliases=["mp", "myratings"],
