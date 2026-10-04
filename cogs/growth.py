@@ -309,13 +309,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         alert_status = _risk_status(account_age_days)
         maturity_bar = account_maturity_bar(account_age_days)
 
-        alert_role_mention = ""
+        alert_role_label = ""
         if account_age_days < 7:
             alert_role_id = await database.async_get_alert_role(ctx.guild.id)
             if alert_role_id:
                 alert_role = ctx.guild.get_role(alert_role_id)
                 if alert_role:
-                    alert_role_mention = alert_role.mention + "\n"
+                    alert_role_label = f"Role: {alert_role.name}"
 
         card_buf = await create_join_card(
             self.bot.http_session, ctx.author.display_avatar.url,
@@ -323,7 +323,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             ctx.author.name, ctx.author.id, "TESTCODE", account_age_days, alert_status,
             ctx.guild.member_count, _risk_color(account_age_days).to_rgb(),
         )
-        ping_text = " ".join(part for part in (alert_role_mention.strip(), ctx.author.mention) if part)
+        ping_text = " · ".join(part for part in (alert_role_label, f"User: {ctx.author.display_name}") if part)
         view = JoinAlertView(
             discord.File(fp=card_buf, filename=f"test-join-{ctx.author.id}.png"),
             ping_text, ctx.author.id, ctx.author.id, "TESTCODE",
@@ -331,7 +331,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         )
         await ctx.send(
             view=view, file=view.file,
-            allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+            allowed_mentions=discord.AllowedMentions.none(),
         )
 
     @commands.hybrid_command(name="analytics", aliases=["growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
@@ -416,7 +416,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
         saved_roles = (snapshot or {}).get('roles') or []
         if live_member:
-            role_text = ', '.join(role.mention for role in live_member.roles if not role.is_default()) or 'None recorded'
+            role_text = ', '.join(role.name for role in live_member.roles if not role.is_default()) or 'None recorded'
         else:
             role_text = ', '.join(saved_roles) if saved_roles else 'None recorded'
         if len(role_text) > 850:
@@ -600,7 +600,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     async def setlog(self, ctx: commands.Context):
         await database.async_set_guild_log_channel(ctx.guild.id, ctx.channel.id)
-        await ctx.send(view=SimpleLayout(f"🎯 **LOG CHANNEL LOCKED**\nJoin notification alerts successfully locked to {ctx.channel.mention}."))
+        await ctx.send(view=SimpleLayout(f"🎯 **LOG CHANNEL LOCKED**\nJoin notification alerts successfully locked to {f"#{ctx.channel.name}"}."))
 
     @commands.hybrid_command(name="setalertrole", aliases=["sar"], description="Set the role pinged when a high-risk (new account) join is detected.")
     @has_mod_permission()
