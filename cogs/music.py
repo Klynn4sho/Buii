@@ -466,6 +466,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             f"**Authorization** · {'✅ Playlist editing enabled' if can_modify else '⚠️ Playlist editing token missing'}",
             f"**Playlist read** · {'✅ Available' if can_read else '❌ No usable Spotify credentials'}",
             f"**Playlist** · {'✅ Configured' if SPOTIFY_PLAYLIST_ID else '❌ Playlist ID missing'}",
+            "⚠️ Spotify playlist API access may require an active Premium subscription for the app owner.",
             "",
             "**Configuration checks**",
         ]
@@ -480,10 +481,10 @@ class MusicCog(commands.Cog, name="MusicCog"):
             footer_line("Spotify Integration"),
         ])
         spotify_view = SimpleLayout("\n".join(lines))
-        if ctx.interaction:
-            await ctx.send(view=spotify_view, ephemeral=True)
-        else:
-            await ctx.send(view=spotify_view)
+        await ctx.send(
+            view=spotify_view,
+            ephemeral=bool(getattr(ctx, "interaction", None)),
+        )
 
     @commands.hybrid_command(name="synctoplaylist", aliases=["stp", "syncsong"], description="Sync a locked, qualifying song to the Spotify playlist.")
     @has_mod_permission()
