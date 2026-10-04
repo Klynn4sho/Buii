@@ -90,6 +90,15 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("def _raw_get_invite_code_detail", db)
         self.assertIn('"name": "inviteinfo"', manifest)
 
+    def test_unnecessary_mentions_are_suppressed(self):
+        music = (ROOT / "cogs" / "music.py").read_text()
+        growth = (ROOT / "cogs" / "growth.py").read_text()
+        self.assertIn("display_name = member.display_name", music)
+        self.assertIn("AllowedMentions.none()", music)
+        self.assertIn("Posted by **{requester.display_name}**", music)
+        self.assertIn("f"Role: {alert_role.name}"", growth)
+        self.assertIn("AllowedMentions.none()", growth)
+
     def test_recent_joins_are_limited_in_sql(self):
         db = (ROOT / "core" / "database.py").read_text()
         self.assertIn("def _raw_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_first=False)", db)
