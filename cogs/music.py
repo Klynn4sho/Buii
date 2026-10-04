@@ -486,7 +486,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             await ctx.send(
                 view=notice(
                     f"❌ This song is not eligible yet. It must be locked after {RATING_WINDOW_HOURS} hours, "
-                    f"have more than 4 votes, and average at least 7.0/10. "
+                    f"have at least 4 votes, and average at least 7.0/10. "
                     f"Current: {average:.1f}/10 ({votes} votes)."
                 ),
                 ephemeral=True,
@@ -572,7 +572,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         await self.reconcile_playlist_state()
         await ctx.send(
             view=SimpleLayout(
-                "## ✅ Playlist rebuilt\\n"
+                "## ✅ Playlist rebuilt\n"
                 f"Removed existing tracks: **{removed}**\\n"
                 f"Added qualifying bot tracks: **{added}**\\n"
                 f"Skipped non-qualifying songs: **{rejected}**\\n"
