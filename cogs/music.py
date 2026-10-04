@@ -273,6 +273,8 @@ class MusicCog(commands.Cog, name="MusicCog"):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
+        if message.guild.id != MUSIC_GUILD_ID:
+            return
 
         source, url = find_music_link(message.content)
         if source:
@@ -381,6 +383,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
     @commands.hybrid_command(name="synctoplaylist", description="Sync a locked, qualifying song to the Spotify playlist.")
     @has_mod_permission()
     async def synctoplaylist(self, ctx: commands.Context, song_id: int):
+        if ctx.guild.id != MUSIC_GUILD_ID:
+            await ctx.send(view=notice("❌ Playlist sync is enabled only in the configured music server."), ephemeral=True)
+            return
         song = await database.get_song_by_number(ctx.guild.id, song_id)
         if not song:
             await ctx.send(view=notice(f"❌ Song ID `{song_id}` not found."), ephemeral=True)
