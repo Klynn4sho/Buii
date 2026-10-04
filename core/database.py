@@ -704,8 +704,8 @@ def _raw_get_growth_analytics(guild_id):
         cursor.execute('''
             SELECT
                 COUNT(*) AS total_joins,
-                COUNT(*) FILTER (WHERE join_date >= NOW() - INTERVAL '24 hours') AS joins_24h,
-                COUNT(*) FILTER (WHERE join_date >= NOW() - INTERVAL '7 days') AS joins_7d,
+                COUNT(*) FILTER (WHERE join_date::timestamptz >= NOW() - INTERVAL '24 hours') AS joins_24h,
+                COUNT(*) FILTER (WHERE join_date::timestamptz >= NOW() - INTERVAL '7 days') AS joins_7d,
                 COUNT(*) FILTER (WHERE account_age_days < 7) AS high_risk,
                 COUNT(DISTINCT inviter_id) FILTER (WHERE inviter_id IS NOT NULL) AS unique_inviters
             FROM joins WHERE guild_id = %s;
