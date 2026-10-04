@@ -155,6 +155,8 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
         # Prevent concurrent expiry/manual syncs from adding the same track twice.
         async with self.spotify_sync_lock:
+            if not getattr(self.bot, "spotify_premium", False):
+                return False
             latest = await database.get_song(guild_id, song_id)
             if not latest or latest.get("synced"):
                 return False
@@ -489,6 +491,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
     @commands.hybrid_command(name="synctoplaylist", aliases=["stp", "syncsong"], description="Sync a locked, qualifying song to the Spotify playlist.")
     @has_mod_permission()
     async def synctoplaylist(self, ctx: commands.Context, song_id: int):
+        if not getattr(self.bot, "spotify_premium", False):
+            await ctx.send(view=notice("❌ Spotify playlist sync is unavailable because the configured account is not Premium."), ephemeral=True)
+            return
         if ctx.guild.id != MUSIC_GUILD_ID:
             await ctx.send(view=notice("❌ Playlist sync is enabled only in the configured music server."), ephemeral=True)
             return
@@ -544,6 +549,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
     )
     @has_admin_permission()
     async def rebuildplaylist(self, ctx: commands.Context):
+        if not getattr(self.bot, "spotify_premium", False):
+            await ctx.send(view=notice("❌ Spotify playlist sync is unavailable because the configured account is not Premium."), ephemeral=True)
+            return
         stage = "starting"
         try:
             if ctx.guild.id != MUSIC_GUILD_ID:
