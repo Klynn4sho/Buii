@@ -398,7 +398,7 @@
             <p class="empty-note">Vote progress and time remaining are not stored yet.</p>
           </div>
 
-          <div class="card insight-card">
+          <div class="card insight-card" id="playlistSyncCard">
             <div class="card-title"><div><h2>Playlist sync coverage</h2><span class="muted">Database ↔ Spotify reconciliation</span></div><span class="panel-badge">Live</span></div>
             <div class="metric-placeholder"><span>Catalog songs</span><strong id="analyticsCatalogSongs">—</strong></div>
             <div class="metric-placeholder"><span>Marked synced in BUII</span><strong id="analyticsMarkedSynced">—</strong></div>
@@ -466,8 +466,8 @@
             <div class="health-row"><span>Bot status</span><strong id="healthStatus">—</strong></div>
             <div class="health-row"><span>Gateway latency</span><strong id="healthLatency">—</strong></div>
             <div class="health-row"><span>Top invite code</span><strong id="healthTopCode">—</strong></div>
-            <div class="health-row"><span>Playlist sync</span><strong id="healthSync">—</strong></div>
-            <div class="health-row"><span>Sync queue</span><strong id="healthSyncQueue">—</strong></div>
+            <div class="health-row" id="healthSyncRow"><span>Playlist sync</span><strong id="healthSync">—</strong></div>
+            <div class="health-row" id="healthSyncQueueRow"><span>Sync queue</span><strong id="healthSyncQueue">—</strong></div>
           </div>
         </div>
       </section>
