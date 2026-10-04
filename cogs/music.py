@@ -515,7 +515,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
     @app_commands.command(name="musicleaderboard", description="Show the top rated songs in this server")
     @app_commands.describe(min_score="Only show songs with an average rating at or above this value (0-10)")
     async def music_leaderboard(self, interaction: discord.Interaction, min_score: app_commands.Range[float, 0.0, 10.0] = 0.0):
-        rows = await database.get_music_leaderboard(interaction.guild.id, limit=10, min_votes=2, min_score=min_score)
+        rows = await database.get_music_leaderboard(interaction.guild.id, limit=None, min_votes=2, min_score=min_score)
         if not rows:
             msg = ("No rated songs yet — post a link or use `/song` to get started!" if min_score == 0.0
                    else f"No songs found with an average rating of **{min_score}/10** or higher.")
