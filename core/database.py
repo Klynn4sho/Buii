@@ -107,7 +107,8 @@ def _raw_init_db():
                 matched_song_count INTEGER NOT NULL DEFAULT 0,
                 checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
-        """)      cursor.execute("""
+        """)
+        cursor.execute("""
             CREATE INDEX IF NOT EXISTS dashboard_events_guild_date_idx
             ON dashboard_events (guild_id, created_at DESC);
         """)
