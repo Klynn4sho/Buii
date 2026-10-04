@@ -157,8 +157,14 @@ class BuiiBot(commands.Bot):
             try:
                 await self.load_extension(extension)
                 logger.info("Loaded extension: %s", extension)
-            except Exception:
+            except Exception as error:
                 logger.exception("Failed to load extension: %s", extension)
+                # AdminCog owns /help and /sync. Do not let the bot appear
+                # healthy while the primary command directory is missing.
+                if extension == "cogs.admin":
+                    raise RuntimeError(
+                        "Critical extension cogs.admin failed to load; refusing to start"
+                    ) from error
 
         self.audit_command_surface()
 
