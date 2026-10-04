@@ -312,6 +312,7 @@ async function loadAnalytics(guildId) {
     const queue = d.queue || {};
     const ratings = d.ratings || {};
     const telemetry = d.telemetry || {};
+    const syncSummary = d.sync_summary || {};
 
     set("analyticsTrackedInvites", n(growth.tracked_invites));
     set("analyticsCurrentJoins", n(growth.current_joins));
@@ -353,11 +354,10 @@ async function loadAnalytics(guildId) {
     set("analyticsCommandErrorRate", commandTotal ? `${(commandErrors / commandTotal * 100).toFixed(1)}%` : "0%");
     set("analyticsSyncFailures", n(telemetry.sync_failures));
     set("analyticsSyncAttempts", n(telemetry.sync_attempts));
-    const providers = telemetry.providers || [];
-    set("analyticsProviderSources", providers.length ? providers.map(item => item.source).join(", ") : "No songs");
-    const providerSongs = providers.reduce((sum, item) => sum + (Number(item.songs) || 0), 0);
-    const syncedSongs = providers.reduce((sum, item) => sum + (Number(item.synced) || 0), 0);
-    set("analyticsProviderCoverage", providerSongs ? `${Math.round(syncedSongs / providerSongs * 100)}%` : "—");
+    set("analyticsCatalogSongs", n(syncSummary.catalog_songs));
+    set("analyticsMarkedSynced", n(syncSummary.marked_synced));
+    set("analyticsPlaylistTracks", n(syncSummary.playlist_track_count));
+    set("analyticsMatchedSongs", n(syncSummary.matched_song_count));
     const eventBox = document.getElementById("analyticsAdminEvents");
     if (eventBox) {
       eventBox.replaceChildren();
