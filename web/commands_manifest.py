@@ -28,6 +28,7 @@ COMMANDS = [
     {"name": "setmusiclock", "aliases": ["sml"], "category": "music", "description": "Set channel lock duration after a song is posted."},
     {"name": "setmusicrole", "aliases": ["smr"], "category": "music", "description": "Select a role to ping when a new song is posted."},
     {"name": "synctoplaylist", "aliases": ["stp", "syncsong"], "category": "music", "description": "Manually add a song to the Spotify playlist."},
+    {"name": "rebuildplaylist", "aliases": ["rpl"], "category": "music", "description": "Clear and rebuild the Spotify playlist from qualifying rated songs."},
     # --- Growth ---
     {"name": "analytics", "aliases": ["an"], "category": "growth", "description": "Show reliable growth, retention, risk, and inviter analytics."},
     {"name": "leaderboard", "aliases": ["lb", "top"], "category": "growth", "description": "Top inviters ranked by recorded join history."},
