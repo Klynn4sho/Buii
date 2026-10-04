@@ -766,6 +766,85 @@ async def async_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_f
     return await asyncio.to_thread(_raw_get_joins_in_range, guild_id, start_dt, limit, newest_first)
 
 
+def _raw_get_analytics_insights(guild_id):
+    """Return dashboard metrics that can be derived from stored join/music data."""
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE join_date::timestamptz >= NOW() - INTERVAL '30 days') AS current_joins,
+                COUNT(*) FILTER (WHERE join_date::timestamptz >= NOW() - INTERVAL '60 days'
+                                  AND join_date::timestamptz < NOW() - INTERVAL '30 days') AS previous_joins,
+                COUNT(DISTINCT NULLIF(invite_code, '')) AS tracked_invites,
+                COUNT(*) FILTER (WHERE account_age_days < 7) AS new_account_risk,
+                COUNT(*) FILTER (WHERE invite_source = 'ambiguous') AS ambiguous_invites,
+                COUNT(DISTINCT user_id) FILTER (WHERE join_date::timestamptz < NOW() - INTERVAL '7 days') AS mature_joins
+            FROM joins
+            WHERE guild_id = %s;
+        """, (str(guild_id),))
+        growth = cursor.fetchone() or {}
+
+        cursor.execute("""
+            SELECT COUNT(*) AS retained_joins
+            FROM joins j
+            WHERE j.guild_id = %s
+              AND j.join_date::timestamptz >= NOW() - INTERVAL '37 days'
+              AND j.join_date::timestamptz < NOW() - INTERVAL '7 days'
+              AND NOT EXISTS (
+                  SELECT 1 FROM leaves l
+                  WHERE l.guild_id = j.guild_id
+                    AND l.user_id = j.user_id
+                    AND l.leave_date::timestamptz > j.join_date::timestamptz
+              );
+        """, (str(guild_id),))
+        retention = cursor.fetchone() or {}
+
+        cursor.execute("""
+            SELECT COUNT(*) AS returning_members
+            FROM (
+                SELECT user_id
+                FROM joins
+                WHERE guild_id = %s
+                GROUP BY user_id
+                HAVING COUNT(*) > 1
+            ) repeated;
+        """, (str(guild_id),))
+        returning = cursor.fetchone() or {}
+
+        cursor.execute("""
+            SELECT COUNT(*) FILTER (WHERE COALESCE(closed, 0) = 0) AS open_songs,
+                   COUNT(*) FILTER (WHERE COALESCE(closed, 0) = 0 AND COALESCE(preview_used, 0) = 0) AS awaiting_preview
+            FROM songs
+            WHERE guild_id = %s;
+        """, (guild_id,))
+        queue = cursor.fetchone() or {}
+
+        cursor.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE r.score BETWEEN 1 AND 2) AS low,
+                COUNT(*) FILTER (WHERE r.score BETWEEN 3 AND 4) AS below_average,
+                COUNT(*) FILTER (WHERE r.score BETWEEN 5 AND 6) AS average,
+                COUNT(*) FILTER (WHERE r.score BETWEEN 7 AND 8) AS good,
+                COUNT(*) FILTER (WHERE r.score BETWEEN 9 AND 10) AS excellent,
+                COUNT(*) AS total
+            FROM ratings r
+            JOIN songs s ON s.id = r.song_id
+            WHERE s.guild_id = %s;
+        """, (guild_id,))
+        ratings = cursor.fetchone() or {}
+        cursor.close()
+        return {
+            "growth": growth,
+            "retention": retention,
+            "returning": returning,
+            "queue": queue,
+            "ratings": ratings,
+        }
+    finally:
+        release_db_conn(conn)
+
+
 def _raw_get_daily_join_counts(guild_id, days=30):
     start_dt = datetime.now(timezone.utc) - timedelta(days=days)
     conn = get_db_conn()
