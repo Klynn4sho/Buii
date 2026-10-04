@@ -440,6 +440,13 @@ class RatingButton(ui.Button):
                 logger.debug("Non-fatal exception suppressed", exc_info=True)
 
     async def _vote(self, interaction: discord.Interaction):
+        if await database.is_vote_blacklisted(self.guild_id, interaction.user.id):
+            await interaction.response.send_message(
+                view=notice("🚫 You are blocked from submitting music ratings in this server."),
+                ephemeral=True,
+            )
+            return
+
         song = await database.get_song(self.guild_id, self.song_id)
 
         if song and song.get("closed"):
