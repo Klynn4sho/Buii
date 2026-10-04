@@ -63,6 +63,21 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("join_date::timestamptz >= NOW() - INTERVAL '24 hours'", db)
         self.assertIn("join_date::timestamptz >= NOW() - INTERVAL '7 days'", db)
 
+    def test_music_leaderboard_is_paginated(self):
+        db = (ROOT / "core" / "database.py").read_text()
+        views = (ROOT / "views" / "music_views.py").read_text()
+        music = (ROOT / "cogs" / "music.py").read_text()
+        self.assertIn("if limit is not None:", db)
+        self.assertIn("PAGE_SIZE = 10", views)
+        self.assertIn("on_next_page", views)
+        self.assertIn("limit=None", music)
+
+    def test_command_suggestion_buttons_acknowledge_and_report_failures(self):
+        main = (ROOT / "main.py").read_text()
+        self.assertIn("interaction.response.defer(thinking=True)", main)
+        self.assertIn("asyncio.wait_for(ctx.invoke(target), timeout=25)", main)
+        self.assertIn("interaction.followup.send", main)
+
     def test_recent_joins_are_limited_in_sql(self):
         db = (ROOT / "core" / "database.py").read_text()
         self.assertIn("def _raw_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_first=False)", db)
