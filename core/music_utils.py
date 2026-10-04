@@ -544,7 +544,6 @@ async def remove_from_spotify(session: aiohttp.ClientSession, track_url: str) ->
     except Exception:
         return False
     return False
-, re.IGNORECASE)
 
 # Short-lived process-local cache for repeated music lookups.
 MUSIC_CACHE_TTL_SECONDS = max(60, int(os.environ.get("MUSIC_CACHE_TTL_SECONDS", "900")))
