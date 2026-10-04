@@ -339,11 +339,12 @@ class MusicCog(commands.Cog, name="MusicCog"):
         rows = await database.get_member_ratings(
             ctx.guild.id, member.id, limit=page_size, offset=(page - 1) * page_size
         )
-        lines = [
-            f"• **ID {row['song_number']} · {row['title']}**"
-            f"{f' — {row[\"artist\"]}' if row[\"artist\"] else ''} — **{row['score']}/10**"
-            for row in rows
-        ]
+        lines = []
+        for row in rows:
+            artist = f" — {row['artist']}" if row["artist"] else ""
+            lines.append(
+                f"• **ID {row['song_number']} · {row['title']}**{artist} — **{row['score']}/10**"
+            )
         text = (
             f"## Ratings by {member.display_name}\n"
             f"**Total ratings:** {total} · **Page:** {page}/{(total + page_size - 1) // page_size}\n\n"
