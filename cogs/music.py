@@ -101,6 +101,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         if not self._ready_once:
             self._ready_once = True
             await self.reconcile_playlist_state()
+            await self.close_expired_songs()
             self.expiry_sweep_loop.start()
 
     async def reconcile_playlist_state(self):
@@ -161,14 +162,18 @@ class MusicCog(commands.Cog, name="MusicCog"):
     # ------------------------------------------------------------------
     # Background loop: auto-close any song whose rating window has elapsed
     # ------------------------------------------------------------------
+    async def close_expired_songs(self):
+        """Recover overdue open songs immediately after startup and on schedule."""
+        expired = await database.get_expired_open_songs()
+        for row in expired:
+            await database.close_song(row["guild_id"], row["id"])
+            await self.sync_qualifying_locked_song(row["guild_id"], row["id"])
+            await self.refresh_song_message(row["guild_id"], row["id"])
+
     @tasks.loop(seconds=600)
     async def expiry_sweep_loop(self):
         try:
-            expired = await database.get_expired_open_songs()
-            for row in expired:
-                await database.close_song(row["guild_id"], row["id"])
-                await self.sync_qualifying_locked_song(row["guild_id"], row["id"])
-                await self.refresh_song_message(row["guild_id"], row["id"])
+            await self.close_expired_songs()
         except asyncio.CancelledError:
             raise
         except Exception as error:
