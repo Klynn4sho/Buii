@@ -110,12 +110,18 @@ class MusicCog(commands.Cog, name="MusicCog"):
         if not rows:
             return
         playlist_ids = await spotify_playlist_track_ids(self.bot.http_session)
-        if not playlist_ids:
+        if playlist_ids is None:
             return
+        matched = 0
         for row in rows:
             track_id = (row["url"] or "").split("spotify.com/track/", 1)[-1].split("?", 1)[0]
             if track_id in playlist_ids:
                 await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
+                matched += 1
+        await asyncio.to_thread(
+            database._raw_set_playlist_sync_state,
+            MUSIC_GUILD_ID, len(playlist_ids), matched,
+        )
 
     async def sync_qualifying_locked_song(self, guild_id: int, song_id: int):
         """Sync only songs that finished the normal 12-hour rating window."""
@@ -313,6 +319,37 @@ class MusicCog(commands.Cog, name="MusicCog"):
             f"## 🔍 Rating Inspection for '{song['title']}'{artist_str}\n"
             f"**Song ID:** `{song_id}` | **Overall:** ⭐ **{avg:.1f}/10** ({count} votes)\n\n"
             + "\n".join(lines) + "\n" + footer_line("Admin Rating Inspector")
+        )
+        await ctx.send(
+            view=SimpleLayout(text),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @commands.hybrid_command(name="memberratings", aliases=["userratings", "ratingsby"], description="Show every rating submitted by a member.")
+    @has_mod_permission()
+    @app_commands.describe(member="The member whose ratings to inspect", page="Page number")
+    async def memberratings(self, ctx: commands.Context, member: discord.Member, page: int = 1):
+        page_size = 15
+        total = await database.count_member_ratings(ctx.guild.id, member.id)
+        if not total:
+            await ctx.send(view=notice(f"❌ **{member.display_name}** has not rated any songs in this server."), ephemeral=True)
+            return
+        page = max(1, min(int(page), (total + page_size - 1) // page_size))
+        rows = await database.get_member_ratings(
+            ctx.guild.id, member.id, limit=page_size, offset=(page - 1) * page_size
+        )
+        lines = [
+            f"• **ID {row['song_number']} · {row['title']}**"
+            f"{f' — {row[\"artist\"]}' if row[\"artist\"] else ''} — **{row['score']}/10**"
+            for row in rows
+        ]
+        text = (
+            f"## Ratings by {member.display_name}\n"
+            f"**Total ratings:** {total} · **Page:** {page}/{(total + page_size - 1) // page_size}\n\n"
+            + "\n".join(lines)
+            + "\n"
+            + footer_line("Member Rating Inspector")
         )
         await ctx.send(
             view=SimpleLayout(text),
