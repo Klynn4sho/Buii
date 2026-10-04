@@ -303,7 +303,7 @@ async function loadGrowthChart(guildId) {
 async function loadAnalytics(guildId) {
   if (!guildId) return;
   try {
-    const d = await (await apiFetch(\`/api/guilds/\${guildId}/analytics\`)).json();
+    const d = await (await apiFetch(`/api/guilds/${guildId}/analytics`)).json();
     const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
     const n = value => fmtNum(Number(value) || 0);
     const growth = d.growth || {};
@@ -321,7 +321,7 @@ async function loadAnalytics(guildId) {
     const current = Number(growth.current_joins) || 0;
     const previous = Number(growth.previous_joins) || 0;
     const change = previous ? ((current - previous) / previous) * 100 : null;
-    set("analyticsJoinChange", change === null ? "New data" : \`\${change >= 0 ? "+" : ""}\${change.toFixed(1)}%\`);
+    set("analyticsJoinChange", change === null ? "New data" : `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`);
     set("analyticsCurrentPeriod", n(current));
     set("analyticsBestPeriod", current >= previous ? "Current" : "Previous");
 
@@ -341,7 +341,7 @@ async function loadAnalytics(guildId) {
     buckets.forEach(([, count, barId, countId]) => {
       const amount = Number(count) || 0;
       const bar = document.getElementById(barId);
-      if (bar) bar.style.width = \`\${total ? Math.round(amount / total * 100) : 0}%\`;
+      if (bar) bar.style.width = `${total ? Math.round(amount / total * 100) : 0}%`;
       set(countId, n(amount));
     });
   } catch (e) { showLoadError(e); }
