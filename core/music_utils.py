@@ -482,38 +482,48 @@ async def search_song_metadata(session: aiohttp.ClientSession, query: str):
 
 
 async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
-    """Return track IDs currently in the configured playlist."""
+    """Return track IDs from the configured public or private playlist."""
     if not SPOTIFY_PLAYLIST_ID:
         return set()
-    token = await _get_spotify_user_token(session)
-    if not token:
-        return None
-    ids = set()
-    headers = {"Authorization": f"Bearer {token}"}
-    offset = 0
-    try:
-        while True:
-            async with session.get(
-                f"https://api.spotify.com/v1/playlists/{SPOTIFY_PLAYLIST_ID}/tracks",
-                params={"limit": 100, "offset": offset, "fields": "items(track(id)),next"},
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=8),
-            ) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json(content_type=None)
-            for item in data.get("items") or []:
-                track_id = ((item.get("track") or {}).get("id"))
-                if track_id:
-                    ids.add(track_id)
-            if not data.get("next"):
-                return ids
-            offset += 100
-    except Exception:
-        logger.exception("Spotify playlist reconciliation failed")
+
+    tokens = []
+    for token in (
+        await _get_spotify_user_token(session),
+        await _get_spotify_token(session),
+    ):
+        if token and token not in tokens:
+            tokens.append(token)
+    if not tokens:
         return None
 
-
+    for token in tokens:
+        ids = set()
+        headers = {"Authorization": f"Bearer {token}"}
+        offset = 0
+        try:
+            while True:
+                async with session.get(
+                    f"https://api.spotify.com/v1/playlists/{SPOTIFY_PLAYLIST_ID}/tracks",
+                    params={"limit": 100, "offset": offset},
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=8),
+                ) as resp:
+                    if resp.status in (401, 403):
+                        break
+                    if resp.status != 200:
+                        return None
+                    data = await resp.json(content_type=None)
+                for item in data.get("items") or []:
+                    track_id = (item.get("track") or {}).get("id")
+                    if track_id:
+                        ids.add(track_id)
+                if not data.get("next"):
+                    return ids
+                offset += 100
+        except Exception:
+            logger.exception("Spotify playlist reconciliation failed")
+            return None
+    return None
 
 async def sync_to_spotify(session: aiohttp.ClientSession, track_url: str) -> bool:
     """Add a Spotify track using the user's playlist-scoped token.
