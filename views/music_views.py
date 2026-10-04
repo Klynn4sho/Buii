@@ -569,33 +569,72 @@ class SongSearchModal(ui.Modal, title="Search songs"):
 
 
 class SongLeaderboardView(ui.LayoutView):
-    def __init__(self, guild_id: int, rows: list[dict], *, min_score: float = 0.0, query: str = None):
+    PAGE_SIZE = 10
+
+    def __init__(
+        self,
+        guild_id: int,
+        rows: list[dict],
+        *,
+        min_score: float = 0.0,
+        query: str = None,
+        page: int = 1,
+    ):
         super().__init__(timeout=900)
         self.guild_id = guild_id
-        self.rows = rows[:25]
+        self.rows = rows
         self.min_score = min_score
         self.query = query
+        self.total_pages = max(1, (len(rows) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.page = max(1, min(page, self.total_pages))
+
         self.select = ui.Select(
             placeholder="Select a track to view details",
             options=[
                 discord.SelectOption(
                     label=(row["title"] or "Unknown Title")[:100],
                     value=str(row["song_number"]),
-                    description=f"ID `{row['song_number']}` · {float(row['avg_score']):.1f}/10 · {row['votes']} votes"[:100],
+                    description=f"ID \x60{row['song_number']}\x60 · {float(row['avg_score']):.1f}/10 · {row['votes']} votes"[:100],
                 )
-                for row in self.rows
+                for row in self.page_rows
             ],
         )
         self.select.callback = self.on_song_selected
 
+        previous = ui.Button(
+            label="Previous",
+            style=discord.ButtonStyle.secondary,
+            disabled=self.page <= 1,
+        )
+        previous.callback = self.on_previous_page
+
+        page_label = ui.Button(
+            label=f"Page {self.page}/{self.total_pages}",
+            style=discord.ButtonStyle.secondary,
+            disabled=True,
+        )
+
+        next_page = ui.Button(
+            label="Next",
+            style=discord.ButtonStyle.secondary,
+            disabled=self.page >= self.total_pages,
+        )
+        next_page.callback = self.on_next_page
+
         search_button = ui.Button(label="Search", style=discord.ButtonStyle.secondary)
         search_button.callback = self.on_search
+
         self.container = ui.Container(
             ui.TextDisplay(self._render_text()),
             ui.ActionRow(self.select),
-            ui.ActionRow(search_button),
+            ui.ActionRow(previous, page_label, next_page, search_button),
         )
         self.add_item(self.container)
+
+    @property
+    def page_rows(self):
+        start = (self.page - 1) * self.PAGE_SIZE
+        return self.rows[start:start + self.PAGE_SIZE]
 
     def _render_text(self, selected: dict = None) -> str:
         title = "MUSIC LEADERBOARD" if not self.query else f"SEARCH RESULTS · {self.query}"
@@ -612,22 +651,40 @@ class SongLeaderboardView(ui.LayoutView):
             lines.extend([
                 "### SELECTED TRACK",
                 f"**{selected['title'] or 'Unknown Title'}**{artist}",
-                f"ID `{selected['song_number']}`  ·  ⭐ **{float(selected['avg_score']):.1f}/10**  ·  **{selected['votes']} votes**",
+                f"ID \x60{selected['song_number']}\x60  ·  ⭐ **{float(selected['avg_score']):.1f}/10**  ·  **{selected['votes']} votes**",
                 f"Posted {format_elapsed(selected['created_at'])}",
                 "",
             ])
 
         lines.append("**RANKINGS**")
-        for index, row in enumerate(self.rows, start=1):
+        first_rank = (self.page - 1) * self.PAGE_SIZE + 1
+        for index, row in enumerate(self.page_rows, start=first_rank):
             artist = f" — {row['artist']}" if row.get("artist") else ""
             title = (row['title'] or 'Unknown Title')[:70]
             rank = f"#{index:02d}"
             lines.append(
-                f"`{rank}` **{title}**{artist}  ·  ID `{row['song_number']}`  ·  "
+                f"\x60{rank}\x60 **{title}**{artist}  ·  ID \x60{row['song_number']}\x60  ·  "
                 f"⭐ **{float(row['avg_score']):.1f}**  ·  {row['votes']} votes"
             )
-        lines.extend(["", footer_line("Server Music Leaderboard")])
+        lines.extend(["", footer_line(f"Server Music Leaderboard · Page {self.page}/{self.total_pages}")])
         return "\n".join(lines)
+
+    async def _show_page(self, interaction: discord.Interaction, page: int):
+        await interaction.response.edit_message(
+            view=SongLeaderboardView(
+                self.guild_id,
+                self.rows,
+                min_score=self.min_score,
+                query=self.query,
+                page=page,
+            )
+        )
+
+    async def on_previous_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page - 1)
+
+    async def on_next_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page + 1)
 
     async def on_song_selected(self, interaction: discord.Interaction):
         number = int(self.select.values[0])
