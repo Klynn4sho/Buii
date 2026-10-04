@@ -314,7 +314,7 @@ async function loadAnalytics(guildId) {
     const telemetry = d.telemetry || {};
     const syncSummary = d.sync_summary || {};
     const playlistVisible = Boolean(d.spotify_premium);
-    ["playlistSyncCard", "healthSyncRow", "healthSyncQueueRow"].forEach(id => {
+    ["playlistSyncCard", "playlistSyncFailuresCard", "healthSyncRow", "healthSyncQueueRow"].forEach(id => {
       const element = document.getElementById(id);
       if (element) element.hidden = !playlistVisible;
     });
