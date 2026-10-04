@@ -23,7 +23,7 @@ from discord import app_commands, ui
 from discord.ext import commands, tasks
 
 from core import database
-from core.checks import has_mod_permission
+from core.checks import has_mod_permission, has_admin_permission
 from core.config import (
     RATING_WINDOW_HOURS,
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
@@ -529,7 +529,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         name="rebuildplaylist", aliases=["rpl"],
         description="Remove the current playlist tracks and rebuild it from qualifying server songs.",
     )
-    @commands.has_permissions(administrator=True)
+    @has_admin_permission()
     async def rebuildplaylist(self, ctx: commands.Context):
         if ctx.guild.id != MUSIC_GUILD_ID:
             await ctx.send(view=notice("❌ Playlist rebuild is enabled only in the configured music server."), ephemeral=True)
