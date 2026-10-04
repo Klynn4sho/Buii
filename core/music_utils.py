@@ -481,10 +481,10 @@ async def search_song_metadata(session: aiohttp.ClientSession, query: str):
 
 
 
-async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
-    """Return track IDs from the configured public or private playlist."""
+async def spotify_playlist_tracks(session: aiohttp.ClientSession):
+    """Return track identity data from the configured public or private playlist."""
     if not SPOTIFY_PLAYLIST_ID:
-        return set()
+        return []
 
     tokens = []
     for token in (
@@ -497,7 +497,7 @@ async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
         return None
 
     for token in tokens:
-        ids = set()
+        tracks = []
         headers = {"Authorization": f"Bearer {token}"}
         offset = 0
         try:
@@ -514,16 +514,29 @@ async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
                         return None
                     data = await resp.json(content_type=None)
                 for item in data.get("items") or []:
-                    track_id = (item.get("track") or {}).get("id")
-                    if track_id:
-                        ids.add(track_id)
+                    track = item.get("track") or {}
+                    if track.get("id"):
+                        tracks.append({
+                            "id": track["id"],
+                            "title": track.get("name") or "",
+                            "artist": ", ".join(
+                                artist.get("name", "")
+                                for artist in track.get("artists") or []
+                                if artist.get("name")
+                            ),
+                        })
                 if not data.get("next"):
-                    return ids
+                    return tracks
                 offset += 100
         except Exception:
             logger.exception("Spotify playlist reconciliation failed")
             return None
     return None
+
+
+async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
+    tracks = await spotify_playlist_tracks(session)
+    return None if tracks is None else {track["id"] for track in tracks}
 
 async def sync_to_spotify(session: aiohttp.ClientSession, track_url: str) -> bool:
     """Add a Spotify track using the user's playlist-scoped token.
