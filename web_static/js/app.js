@@ -311,6 +311,7 @@ async function loadAnalytics(guildId) {
     const risk = d.risk || {};
     const queue = d.queue || {};
     const ratings = d.ratings || {};
+    const telemetry = d.telemetry || {};
 
     set("analyticsTrackedInvites", n(growth.tracked_invites));
     set("analyticsCurrentJoins", n(growth.current_joins));
@@ -344,6 +345,38 @@ async function loadAnalytics(guildId) {
       if (bar) bar.style.width = `${total ? Math.round(amount / total * 100) : 0}%`;
       set(countId, n(amount));
     });
+
+    const commandTotal = Number(telemetry.commands_today) || 0;
+    const commandErrors = Number(telemetry.command_errors) || 0;
+    set("analyticsCommandsToday", n(commandTotal));
+    set("analyticsMostUsedCommand", telemetry.most_used_command ? `/${telemetry.most_used_command}` : "—");
+    set("analyticsCommandErrorRate", commandTotal ? `${(commandErrors / commandTotal * 100).toFixed(1)}%` : "0%");
+    set("analyticsSyncFailures", n(telemetry.sync_failures));
+    set("analyticsSyncAttempts", n(telemetry.sync_attempts));
+    const providers = telemetry.providers || [];
+    set("analyticsProviderSources", providers.length ? providers.map(item => item.source).join(", ") : "No songs");
+    const providerSongs = providers.reduce((sum, item) => sum + (Number(item.songs) || 0), 0);
+    const syncedSongs = providers.reduce((sum, item) => sum + (Number(item.synced) || 0), 0);
+    set("analyticsProviderCoverage", providerSongs ? `${Math.round(syncedSongs / providerSongs * 100)}%` : "—");
+    const eventBox = document.getElementById("analyticsAdminEvents");
+    if (eventBox) {
+      eventBox.replaceChildren();
+      const events = telemetry.admin_events || [];
+      if (!events.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state compact";
+        empty.innerHTML = "<strong>No admin events yet</strong><span>Configuration changes will appear here as they happen.</span>";
+        eventBox.appendChild(empty);
+      } else {
+        events.forEach(event => {
+          const row = document.createElement("div");
+          row.className = "metric-placeholder";
+          const when = new Date(event.created_at).toLocaleString();
+          row.innerHTML = `<span>${escapeHTML(event.details || event.name)}</span><strong>${escapeHTML(when)}</strong>`;
+          eventBox.appendChild(row);
+        });
+      }
+    }
   } catch (e) { showLoadError(e); }
 }
 
@@ -713,6 +746,13 @@ document.querySelectorAll("[data-page]").forEach(btn => btn.addEventListener("cl
 }));
 document.getElementById("viewActivityButton").addEventListener("click", () => { showPage("stats"); closeMenus(); });
 document.getElementById("refreshRecentJoinsButton").addEventListener("click", () => loadRecentJoins(currentGuildId));
+function downloadExport(kind) {
+  if (!currentGuildId) return;
+  window.location.href = `/api/guilds/${currentGuildId}/exports/${kind}`;
+}
+document.getElementById("exportJoinsButton")?.addEventListener("click", () => downloadExport("joins"));
+document.getElementById("exportSongsButton")?.addEventListener("click", () => downloadExport("songs"));
+document.getElementById("exportActivityButton")?.addEventListener("click", () => downloadExport("activity"));
 document.getElementById("refreshDashboardButton").addEventListener("click", async () => {
   if (!currentGuildId) return;
   const button = document.getElementById("refreshDashboardButton");
