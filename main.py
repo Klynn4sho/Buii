@@ -262,16 +262,26 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
                 if interaction.user.id != ctx.author.id:
                     await interaction.response.send_message(view=notice("❌ This suggestion belongs to the person who ran the command."), ephemeral=True)
                     return
-                await interaction.response.defer()
+                await interaction.response.defer(thinking=True)
                 try:
-                    await ctx.invoke(target)
-                except Exception as invoke_error:
-                    await on_command_error(ctx, invoke_error)
-                view.run_button.disabled = True
-                try:
-                    await interaction.edit_original_response(view=view)
+                    await asyncio.wait_for(ctx.invoke(target), timeout=25)
+                except asyncio.TimeoutError:
+                    await interaction.followup.send(
+                        view=notice("⚠️ That command took too long to finish. Please try it directly."),
+                        ephemeral=True,
+                    )
                 except Exception:
-                    logger.debug("Could not disable the command suggestion button after use", exc_info=True)
+                    logger.exception("Suggested command failed: %s", target.qualified_name)
+                    await interaction.followup.send(
+                        view=notice("❌ The suggested command failed. Please try it directly."),
+                        ephemeral=True,
+                    )
+                finally:
+                    view.run_button.disabled = True
+                    try:
+                        await interaction.edit_original_response(view=view)
+                    except Exception:
+                        logger.debug("Could not disable the command suggestion button after use", exc_info=True)
 
             view = _command_hint_view(
                 f"Command `{attempted}` does not exist",
