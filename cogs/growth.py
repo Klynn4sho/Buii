@@ -26,6 +26,7 @@ from discord import ui
 from discord.ext import commands, tasks
 
 from core import database
+from core.config import DB_POOL_MAX
 from core.checks import has_mod_permission
 from core.components import SimpleLayout, Layout, footer_line, notice
 from core.config import COLOR_BRAND, COLOR_DANGER, COLOR_WARNING, COLOR_SUCCESS
@@ -112,14 +113,14 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                         members = [member async for member in guild.fetch_members(limit=None)]
                     except (discord.Forbidden, discord.HTTPException):
                         members = guild.members
-                    semaphore = asyncio.Semaphore(20)
+                    semaphore = asyncio.Semaphore(max(1, min(4, DB_POOL_MAX)))
 
                     async def save_one(member):
                         async with semaphore:
                             try:
                                 await self.snapshot_member(member)
-                            except (discord.HTTPException, asyncio.TimeoutError) as error:
-                                logger.exception("[growth] operation failed")
+                            except Exception:
+                                logger.exception("[growth] member snapshot failed")
 
                     await asyncio.gather(*(save_one(member) for member in members))
             except asyncio.CancelledError:
