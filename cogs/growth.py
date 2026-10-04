@@ -75,7 +75,8 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             self.member_snapshot_task.cancel()
 
     async def snapshot_member(self, member: discord.Member, is_member: bool = True):
-        # Store IDs so offline member cards can still render clickable role mentions.\n        roles = [str(role.id) for role in member.roles if not role.is_default()]
+        # Store IDs so offline member cards can still render clickable role mentions.
+        roles = [str(role.id) for role in member.roles if not role.is_default()]
         badges = []
         try:
             for item in member.public_flags.all():
