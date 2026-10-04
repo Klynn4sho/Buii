@@ -39,6 +39,7 @@ except ValueError as exc:
     raise RuntimeError("BYPASS_USER_ID must be a numeric Discord user ID.") from exc
 
 DEFAULT_PREFIX = os.environ.get("COMMAND_PREFIX", "b,")
+MUSIC_GUILD_ID = 1508845079639625789
 
 SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID")
 SPOTIFY_CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET")
