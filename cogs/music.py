@@ -305,7 +305,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         source, url = find_music_link(message.content)
         if source:
             _, _, music_channel_id = await database.async_get_music_config(message.guild.id)
-            if music_channel_id and str(message.channel.id) == str(music_channel_id):
+            if not music_channel_id or str(message.channel.id) == str(music_channel_id):
                 title, artist, cover_url, preview_url = await fetch_song_metadata(self.bot.http_session, source, url)
                 await self.post_song(message.channel, source, url, title, artist, message.author,
                                       message.guild.id, message.channel.id, cover_url, preview_url)
