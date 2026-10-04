@@ -35,7 +35,7 @@ from core.music_utils import (
     find_music_link, fetch_song_metadata, search_song_metadata,
     lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_tracks,
 )
-from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView, MemberRatingsView
+from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView, MemberRatingsView, MusicProfileView
 
 
 class MusicCog(commands.Cog, name="MusicCog"):
@@ -626,8 +626,19 @@ class MusicCog(commands.Cog, name="MusicCog"):
             text += "\n**Highest Rated Tracks**\n" + "\n".join(lines) + "\n"
         text += footer_line("Music Profile")
 
-        items = [ui.Section(ui.TextDisplay(text), accessory=ui.Thumbnail(media=target.display_avatar.url))]
-        await ctx.send(view=Layout(*items), ephemeral=True)
+        requested_total = await database.count_member_requested_songs(ctx.guild.id, target.id)
+        await ctx.send(
+            view=MusicProfileView(
+                ctx.guild.id,
+                target.id,
+                target.display_name,
+                ctx.author.id,
+                text,
+                target.display_avatar.url,
+                requested_total,
+            ),
+            ephemeral=True,
+        )
 
     @commands.hybrid_command(name="setmusicchannel", aliases=["smc"], description="Restrict music link detection to a specific channel, or 'off' to allow any channel.")
     @has_mod_permission()
