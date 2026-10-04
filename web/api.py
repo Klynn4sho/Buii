@@ -223,6 +223,7 @@ def guild_analytics(guild_id):
     queue = data["queue"] or {}
     ratings = data["ratings"] or {}
     telemetry = database._raw_get_dashboard_telemetry(int(guild_id))
+    sync_summary = database._raw_get_music_sync_summary(int(guild_id))
     command_totals = telemetry["commands"] or {}
     sync = telemetry["sync"] or {}
     return jsonify({
@@ -252,6 +253,7 @@ def guild_analytics(guild_id):
             "excellent": int(ratings.get("excellent") or 0),
             "total": int(ratings.get("total") or 0),
         },
+        "sync_summary": sync_summary,
         "telemetry": {
             "commands_today": int(command_totals.get("commands_today") or 0),
             "command_errors": int(command_totals.get("command_errors") or 0),
