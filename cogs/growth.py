@@ -503,7 +503,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
     @commands.hybrid_command(
         name="inviteinfo", aliases=["ii", "invitecode", "codeinfo"],
-        aliases=["invitecode", "codeinfo"],
         description="Inspect recorded uses, attribution, and invitees for an invite code.",
     )
     @discord.app_commands.describe(code="The Discord invite code to inspect")
