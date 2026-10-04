@@ -476,7 +476,8 @@ class RatingButton(ui.Button):
             requester_name=song["requested_by_name"], avg=avg, count=count,
             preview_url=song["preview_url"], url=song["url"], card_file=new_file,
             accent_rgb=dominant_rgb, vote_note=f"Latest vote: {self.score}/10 — use buttons to change",
-            ping_text=(f"<@{song['requested_by_id']}>" if song.get("requested_by_id") else None),
+            # Editing an existing rating card must not ping the requester again.
+            ping_text=None,
             preview_used=bool(song.get("preview_used")),
         )
 
