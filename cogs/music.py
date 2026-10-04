@@ -288,7 +288,11 @@ class MusicCog(commands.Cog, name="MusicCog"):
             f"**Song ID:** `{song_id}` | **Overall:** ⭐ **{avg:.1f}/10** ({count} votes)\n\n"
             + "\n".join(lines) + "\n" + footer_line("Admin Rating Inspector")
         )
-        await ctx.send(view=SimpleLayout(text), ephemeral=True)
+        await ctx.send(
+            view=SimpleLayout(text),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @commands.hybrid_command(name="closevoting", description="Freeze a song's score so no new votes can be cast.")
     @has_mod_permission()
