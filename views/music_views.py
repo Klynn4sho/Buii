@@ -543,6 +543,101 @@ class RatingView(ui.LayoutView):
         self.add_item(self.container)
 
 
+class MemberRatingsView(ui.LayoutView):
+    PAGE_SIZE = 15
+
+    def __init__(
+        self,
+        guild_id: int,
+        member_id: int,
+        member_name: str,
+        owner_id: int,
+        total: int,
+        rows: list[dict],
+        page: int = 1,
+    ):
+        super().__init__(timeout=900)
+        self.guild_id = guild_id
+        self.member_id = member_id
+        self.member_name = member_name
+        self.owner_id = owner_id
+        self.total = total
+        self.total_pages = max(1, (total + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.page = max(1, min(page, self.total_pages))
+        self.rows = rows
+
+        previous = ui.Button(
+            label="Previous",
+            style=discord.ButtonStyle.secondary,
+            disabled=self.page <= 1,
+        )
+        previous.callback = self.on_previous_page
+
+        page_label = ui.Button(
+            label=f"Page {self.page}/{self.total_pages}",
+            style=discord.ButtonStyle.secondary,
+            disabled=True,
+        )
+
+        next_page = ui.Button(
+            label="Next",
+            style=discord.ButtonStyle.secondary,
+            disabled=self.page >= self.total_pages,
+        )
+        next_page.callback = self.on_next_page
+
+        self.container = ui.Container(
+            ui.TextDisplay(self._render_text()),
+            ui.ActionRow(previous, page_label, next_page),
+        )
+        self.add_item(self.container)
+
+    def _render_text(self) -> str:
+        lines = [
+            f"## Ratings by {self.member_name}",
+            f"**Total ratings:** {self.total} · **Page:** {self.page}/{self.total_pages}",
+            "",
+        ]
+        for row in self.rows:
+            artist = f" — {row['artist']}" if row["artist"] else ""
+            lines.append(
+                f"• **ID {row['song_number']} · {row['title']}**{artist} — **{row['score']}/10**"
+            )
+        lines.append(footer_line("Member Rating Inspector"))
+        return "\n".join(lines)
+
+    async def _show_page(self, interaction: discord.Interaction, page: int):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                view=notice("❌ These pagination controls belong to the moderator who ran the command."),
+                ephemeral=True,
+            )
+            return
+        rows = await database.get_member_ratings(
+            self.guild_id,
+            self.member_id,
+            limit=self.PAGE_SIZE,
+            offset=(page - 1) * self.PAGE_SIZE,
+        )
+        await interaction.response.edit_message(
+            view=MemberRatingsView(
+                self.guild_id,
+                self.member_id,
+                self.member_name,
+                self.owner_id,
+                self.total,
+                rows,
+                page=page,
+            )
+        )
+
+    async def on_previous_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page - 1)
+
+    async def on_next_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page + 1)
+
+
 class SongSearchModal(ui.Modal, title="Search songs"):
     query = ui.TextInput(
         label="Song title or artist",
