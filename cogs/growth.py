@@ -599,7 +599,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     async def setlog(self, ctx: commands.Context):
         await database.async_set_guild_log_channel(ctx.guild.id, ctx.channel.id)
-        await ctx.send(view=SimpleLayout(f"🎯 **LOG CHANNEL LOCKED**\nJoin notification alerts successfully locked to {f"#{ctx.channel.name}"}."))
+        await ctx.send(view=SimpleLayout(f"🎯 **LOG CHANNEL LOCKED**\nJoin notification alerts successfully locked to #{ctx.channel.name}."))
 
     @commands.hybrid_command(name="setalertrole", aliases=["sar"], description="Set the role pinged when a high-risk (new account) join is detected.")
     @has_mod_permission()
