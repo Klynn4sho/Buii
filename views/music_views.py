@@ -194,7 +194,10 @@ class PreviewButton(ui.Button):
                 )
                 return
 
-            await interaction.response.defer()
+            await interaction.response.send_message(
+                view=notice("⏳ Sending audio preview…"),
+                ephemeral=True,
+            )
 
             session = getattr(interaction.client, "http_session", None)
             if session is None:
@@ -271,9 +274,8 @@ class PreviewButton(ui.Button):
                         session, token, channel_id, voice_name,
                         voice_data, duration, waveform,
                     )
-                    await interaction.followup.send(
+                    await interaction.edit_original_response(
                         view=notice("✅ Sent as a voice message."),
-                        ephemeral=True,
                     )
                     return
                 except Exception as exc:
@@ -283,13 +285,15 @@ class PreviewButton(ui.Button):
             await interaction.followup.send(
                 file=discord.File(io.BytesIO(data), filename=fallback_name),
             )
+            await interaction.edit_original_response(
+                view=notice("✅ Preview sent."),
+            )
         except Exception:
             logger.exception("[music] operation failed")
             try:
                 if interaction.response.is_done():
-                    await interaction.followup.send(
+                    await interaction.edit_original_response(
                         view=notice("❌ Couldn't send the audio preview — try again later."),
-                        ephemeral=True,
                     )
                 else:
                     await interaction.response.send_message(
