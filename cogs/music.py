@@ -35,7 +35,7 @@ from core.music_utils import (
     find_music_link, fetch_song_metadata, search_song_metadata,
     lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_tracks,
 )
-from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView
+from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView, MemberRatingsView
 
 
 class MusicCog(commands.Cog, name="MusicCog"):
@@ -368,7 +368,15 @@ class MusicCog(commands.Cog, name="MusicCog"):
             + footer_line("Member Rating Inspector")
         )
         await ctx.send(
-            view=SimpleLayout(text),
+            view=MemberRatingsView(
+                ctx.guild.id,
+                member.id,
+                member.display_name,
+                ctx.author.id,
+                total,
+                rows,
+                page=page,
+            ),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
