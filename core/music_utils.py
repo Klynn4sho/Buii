@@ -408,6 +408,47 @@ async def fetch_canonical_preview(
 
 
 
+_spotify_user_token_cache = {"token": None, "expires_at": 0}
+
+
+async def _get_spotify_user_token(session: aiohttp.ClientSession, force_refresh: bool = False):
+    """Return a playlist-editing user token, refreshing it when possible."""
+    now = asyncio.get_event_loop().time()
+    cached = _spotify_user_token_cache["token"]
+    if not force_refresh and cached and now < _spotify_user_token_cache["expires_at"]:
+        return cached
+
+    if SPOTIFY_REFRESH_TOKEN:
+        try:
+            headers = {}
+            if SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET:
+                headers["Authorization"] = aiohttp.helpers.encode_basic_auth(
+                    SPOTIFY_CLIENT_ID,
+                    SPOTIFY_CLIENT_SECRET,
+                )
+            async with session.post(
+                "https://accounts.spotify.com/api/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": SPOTIFY_REFRESH_TOKEN,
+                },
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=8),
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    token = data.get("access_token")
+                    if token:
+                        _spotify_user_token_cache["token"] = token
+                        _spotify_user_token_cache["expires_at"] = now + data.get("expires_in", 3600) - 60
+                        return token
+                logger.warning("Spotify user-token refresh failed with HTTP %s", resp.status)
+        except Exception:
+            logger.exception("Spotify user-token refresh failed")
+
+    return SPOTIFY_USER_TOKEN
+
+
 async def _get_spotify_token(session: aiohttp.ClientSession):
     if not (SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET):
         return None
