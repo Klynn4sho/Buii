@@ -159,7 +159,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         artist = f" — {existing['artist']}" if existing.get("artist") else ""
         text = (
             "## Already posted\n"
-            f"{requester.mention}\n"
+            f"Posted by **{requester.display_name}**\n"
             f"**{title}**{artist}\n"
             f"⭐ **{avg:.1f}/10** · {count} votes"
         )
@@ -446,7 +446,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             return
         target_channel = channel or ctx.channel
         await database.async_set_music_config(ctx.guild.id, channel_id=target_channel.id)
-        await ctx.send(view=SimpleLayout(f"🎵 **MUSIC CHANNEL BOUND**\nMusic link detection restricted to {target_channel.mention}."))
+        await ctx.send(view=SimpleLayout(f"🎵 **MUSIC CHANNEL BOUND**\nMusic link detection restricted to {f"#{target_channel.name}"}."))
 
     @commands.hybrid_command(name="setmusicrole", description="Select a role to ping when a new song is posted. Omit the role to clear it.")
     @has_mod_permission()
@@ -456,7 +456,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             await ctx.send(view=SimpleLayout("🔕 **MUSIC ROLE CLEARED**\nNew song posts will no longer ping a role."))
         else:
             await database.async_set_music_config(ctx.guild.id, role_id=role.id)
-            await ctx.send(view=SimpleLayout(f"🔔 **MUSIC ROLE UPDATED**\nWill now ping {role.mention} for new songs."))
+            await ctx.send(view=SimpleLayout(f"🔔 **MUSIC ROLE UPDATED**\nWill now ping {role.name} for new songs."))
 
     @commands.hybrid_command(name="setmusiclock", description="Set channel lock duration (in seconds) after a song is posted. Omit seconds to disable the lock.")
     @has_mod_permission()
