@@ -220,15 +220,24 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 current_invites = await guild.invites()
                 old_invites = self.invites_cache.get(guild.id, {})
 
-                for inv in current_invites:
-                    if inv.code in old_invites and inv.uses > old_invites[inv.code]:
-                        if inv.inviter is not None:
-                            i_mention = inv.inviter.mention
-                            inviter = inv.inviter.name
-                            inviter_id = inv.inviter.id
-                        used_code = inv.code
-                        used_uses = inv.uses
-                        break
+                changed_invites = [
+                    inv for inv in current_invites
+                    if inv.code in old_invites and inv.uses > old_invites[inv.code]
+                ]
+                if len(changed_invites) == 1:
+                    inv = changed_invites[0]
+                    if inv.inviter is not None:
+                        i_mention = inv.inviter.mention
+                        inviter = inv.inviter.name
+                        inviter_id = inv.inviter.id
+                    used_code = inv.code
+                    used_uses = inv.uses
+                elif len(changed_invites) > 1:
+                    # More than one invite changed before the snapshot. Do not
+                    # guess an inviter; record the event as ambiguous instead.
+                    inviter = "Ambiguous / Multiple Invite Changes"
+                    used_code = "Ambiguous"
+                    invite_source = "ambiguous"
 
                 self.invites_cache[guild.id] = {inv.code: inv.uses for inv in current_invites}
             except (discord.Forbidden, AttributeError, discord.HTTPException):
@@ -488,6 +497,50 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             code_rows,
         )
         await ctx.send(view=view, file=view.file)
+
+    @commands.hybrid_command(
+        name="inviteinfo",
+        aliases=["invitecode", "codeinfo"],
+        description="Inspect recorded uses, attribution, and invitees for an invite code.",
+    )
+    @discord.app_commands.describe(code="The Discord invite code to inspect")
+    async def inviteinfo(self, ctx: commands.Context, code: str):
+        code = code.strip().removeprefix("https://discord.gg/").removeprefix("http://discord.gg/").strip("/")
+        summaries, invitees = await database.async_get_invite_code_detail(ctx.guild.id, code)
+        if not summaries:
+            await ctx.send(view=notice(f"❌ No recorded joins were found for invite code \x60{code}\x60."))
+            return
+
+        total = sum(int(row["join_count"] or 0) for row in summaries)
+        lines = [
+            f"## INVITE CODE · {code}",
+            f"**Recorded joins** · {total}",
+            "",
+            "**Attribution records**",
+        ]
+        for row in summaries:
+            inviter_name = row.get("inviter_name") or "Unknown"
+            inviter_id = f" · ID \x60{row['inviter_id']}\x60" if row.get("inviter_id") else ""
+            source = row.get("invite_source") or "unknown"
+            uses = f" · latest uses {row['latest_uses']}" if row.get("latest_uses") is not None else ""
+            lines.append(
+                f"• **{inviter_name}**{inviter_id} · {row['join_count']} join(s) · "
+                f"{row['flagged_count']} new account(s) · source \x60{source}\x60{uses}"
+            )
+
+        lines.extend(["", "**Recent invitees**"])
+        for row in invitees[:10]:
+            flag = " · new account" if int(row["account_age_days"] or 0) < 7 else ""
+            lines.append(
+                f"• **{row['user_name']}** · {row['join_date']} · "
+                f"{row['account_age_days']}d old{flag}"
+            )
+        lines.extend([
+            "",
+            "-# Attribution is inferred from invite-use changes. Concurrent joins or missing invite permissions can make it unknown or ambiguous.",
+            footer_line("Invite Code Diagnostics"),
+        ])
+        await ctx.send(view=SimpleLayout("\n".join(lines)))
 
     @commands.hybrid_command(name="memberhistory", aliases=["joinhistory"], description="Show saved joins and leaves for a member.")
     @discord.app_commands.describe(user="The member or user whose history you want to inspect")
