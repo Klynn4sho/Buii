@@ -58,6 +58,11 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("await guild.fetch_member(user_id)", bridge)
         self.assertIn("isinstance(channel, discord.TextChannel)", bridge)
 
+    def test_growth_analytics_casts_text_timestamps(self):
+        db = (ROOT / "core" / "database.py").read_text()
+        self.assertIn("join_date::timestamptz >= NOW() - INTERVAL '24 hours'", db)
+        self.assertIn("join_date::timestamptz >= NOW() - INTERVAL '7 days'", db)
+
     def test_recent_joins_are_limited_in_sql(self):
         db = (ROOT / "core" / "database.py").read_text()
         self.assertIn("def _raw_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_first=False)", db)
