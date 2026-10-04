@@ -255,7 +255,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                         invite_source = "unknown"
                 except (discord.Forbidden, discord.HTTPException, AttributeError):
                     invite_source = "unknown"
-            else:
+            elif used_code != "Ambiguous":
                 invite_source = "invite"
 
         await database.async_save_join(
