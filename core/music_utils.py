@@ -44,7 +44,7 @@ OG_IMAGE_RE = re.compile(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"',
 OG_DESCRIPTION_RE = re.compile(r'<meta[^>]+property="og:description"[^>]+content="([^"]+)"', re.IGNORECASE)
 SPOTIFY_TWITTER_ARTIST_RE = re.compile(r'<meta[^>]+name="twitter:audio:artist_name"[^>]+content="([^"]+)"', re.IGNORECASE)
 SPOTIFY_JSONLD_ARTIST_RE = re.compile(r'"byArtist"\s*:\s*(?:\[\s*)?\{[^{}]*?"name"\s*:\s*"([^"]+)"', re.IGNORECASE)
-YOUTUBE_CHANNEL_SUFFIX_RE = re.compile(r'\s*-\s*Topic$|\s*VEVO
+YOUTUBE_CHANNEL_SUFFIX_RE = re.compile(r'\s*-\s*Topic$|\s*VEVO$', re.IGNORECASE)
 
 def find_music_link(content: str):
     for source, pattern in LINK_PATTERNS.items():
