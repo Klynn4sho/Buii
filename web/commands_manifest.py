@@ -21,6 +21,7 @@ COMMANDS = [
     {"name": "musicprofile", "aliases": ["myratings"], "category": "music", "description": "View your personal music rating statistics and top picks."},
     {"name": "spotify", "aliases": ["spotify_status", "spotifyinfo"], "category": "music", "description": "Show Spotify integration status without exposing secrets."},
     {"name": "songratings", "category": "music", "description": "Check individual member ratings for a specific song ID."},
+    {"name": "memberratings", "category": "music", "description": "Show every rating submitted by a member."},
     {"name": "renumbersongs", "category": "music", "description": "Re-sequence song IDs to close gaps left by deletions."},
     {"name": "setmusicchannel", "category": "music", "description": "Restrict music link detection to a specific channel."},
     {"name": "setmusiclock", "category": "music", "description": "Set channel lock duration after a song is posted."},
