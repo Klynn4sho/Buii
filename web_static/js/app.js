@@ -221,6 +221,7 @@ function selectServer(id) {
   Promise.allSettled([
     loadOverview(id),
     loadGrowthChart(id),
+    loadAnalytics(id),
     loadLeaderboard(id),
     loadMusicLeaderboard(id),
     loadMusicLog(id),
@@ -295,6 +296,54 @@ async function loadGrowthChart(guildId) {
     document.getElementById("anaPeakDay").textContent = peak.date ? new Date(peak.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—";
     document.getElementById("anaPeakJoins").textContent = peak.date ? `${peak.joins} joins on peak day` : "No growth data";
 
+  } catch (e) { showLoadError(e); }
+}
+
+
+async function loadAnalytics(guildId) {
+  if (!guildId) return;
+  try {
+    const d = await (await apiFetch(\`/api/guilds/\${guildId}/analytics\`)).json();
+    const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    const n = value => fmtNum(Number(value) || 0);
+    const growth = d.growth || {};
+    const retention = d.retention || {};
+    const risk = d.risk || {};
+    const queue = d.queue || {};
+    const ratings = d.ratings || {};
+
+    set("analyticsTrackedInvites", n(growth.tracked_invites));
+    set("analyticsCurrentJoins", n(growth.current_joins));
+    set("analyticsRetained7d", n(retention.retained_joins));
+    set("analyticsMatureJoins", n(retention.mature_joins));
+    set("analyticsReturningMembers", n(retention.returning_members));
+
+    const current = Number(growth.current_joins) || 0;
+    const previous = Number(growth.previous_joins) || 0;
+    const change = previous ? ((current - previous) / previous) * 100 : null;
+    set("analyticsJoinChange", change === null ? "New data" : \`\${change >= 0 ? "+" : ""}\${change.toFixed(1)}%\`);
+    set("analyticsCurrentPeriod", n(current));
+    set("analyticsBestPeriod", current >= previous ? "Current" : "Previous");
+
+    set("analyticsNewAccountRisk", n(risk.new_account));
+    set("analyticsAmbiguousInvites", n(risk.ambiguous_invites));
+    set("analyticsOpenSongs", n(queue.open_songs));
+    set("analyticsAwaitingPreview", n(queue.awaiting_preview));
+
+    const total = Number(ratings.total) || 0;
+    const buckets = [
+      ["Low", ratings.low, "ratingBarLow", "ratingCountLow"],
+      ["Below", ratings.below_average, "ratingBarBelow", "ratingCountBelow"],
+      ["Average", ratings.average, "ratingBarAverage", "ratingCountAverage"],
+      ["Good", ratings.good, "ratingBarGood", "ratingCountGood"],
+      ["Excellent", ratings.excellent, "ratingBarExcellent", "ratingCountExcellent"],
+    ];
+    buckets.forEach(([, count, barId, countId]) => {
+      const amount = Number(count) || 0;
+      const bar = document.getElementById(barId);
+      if (bar) bar.style.width = \`\${total ? Math.round(amount / total * 100) : 0}%\`;
+      set(countId, n(amount));
+    });
   } catch (e) { showLoadError(e); }
 }
 
@@ -668,7 +717,7 @@ document.getElementById("refreshDashboardButton").addEventListener("click", asyn
   if (!currentGuildId) return;
   const button = document.getElementById("refreshDashboardButton");
   button.disabled = true;
-  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId)]);
+  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadAnalytics(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId)]);
   button.disabled = false;
   toast("Dashboard refreshed just now");
 });
