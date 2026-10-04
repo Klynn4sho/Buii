@@ -1668,10 +1668,9 @@ def _raw_get_unsynced_spotify_songs(guild_id):
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
         cursor.execute("""
-            SELECT id, url
+            SELECT id, url, synced
             FROM songs
             WHERE guild_id = %s
-              AND COALESCE(synced, 0) = 0
               AND url LIKE '%spotify.com/track/%'
             ORDER BY id;
         """, (guild_id,))
