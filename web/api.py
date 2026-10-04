@@ -350,13 +350,13 @@ def guild_music_insights(guild_id):
             for r in data["requesters"]
         ],
         "spotify_premium": spotify_premium_enabled(),
-        "sync": {
-            "playlist_configured": bool(SPOTIFY_PLAYLIST_ID) and spotify_premium_enabled(),
+        "sync": ({
+            "playlist_configured": bool(SPOTIFY_PLAYLIST_ID),
             "total": int(sync.get("total") or 0),
             "synced": int(sync.get("synced") or 0),
             "pending": int(sync.get("pending") or 0),
             "last_added": sync.get("last_added").isoformat() if sync.get("last_added") else None,
-        },
+        } if spotify_premium_enabled() else {}),
     })
 
 
