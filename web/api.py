@@ -474,6 +474,11 @@ def patch_config(guild_id):
     if not updated:
         return jsonify({"error": "No recognized fields in request body."}), 400
 
+    actor = (session.get("user") or {}).get("username", "dashboard user")
+    for field in updated:
+        database._raw_record_dashboard_event(
+            gid, "admin", field, True, details=f"{actor} changed {field}"
+        )
     return jsonify({"updated": updated})
 
 
