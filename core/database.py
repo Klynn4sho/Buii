@@ -1559,6 +1559,31 @@ async def search_songs(guild_id: int, query: str, limit: int = 25,
     return await asyncio.to_thread(_raw_search_songs, guild_id, query, limit, min_votes, min_score)
 
 
+
+def _raw_get_unsynced_spotify_songs(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT id, url
+            FROM songs
+            WHERE guild_id = %s
+              AND COALESCE(synced, 0) = 0
+              AND url LIKE '%spotify.com/track/%'
+            ORDER BY id;
+        """, (guild_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def get_unsynced_spotify_songs(guild_id):
+    return await asyncio.to_thread(_raw_get_unsynced_spotify_songs, guild_id)
+
+
+
 def _raw_mark_song_synced(guild_id, song_id):
     conn = get_db_conn()
     try:
