@@ -87,6 +87,22 @@ def _raw_init_db():
         cursor.execute("ALTER TABLE joins ADD COLUMN IF NOT EXISTS invite_source TEXT DEFAULT 'invite';")
         cursor.execute("CREATE INDEX IF NOT EXISTS joins_guild_date_idx ON joins (guild_id, join_date);")
         cursor.execute("CREATE INDEX IF NOT EXISTS joins_inviter_id_idx ON joins (guild_id, inviter_id);")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS dashboard_events (
+                id BIGSERIAL PRIMARY KEY,
+                guild_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                name TEXT NOT NULL,
+                success BOOLEAN NOT NULL DEFAULT TRUE,
+                duration_ms INTEGER,
+                details TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS dashboard_events_guild_date_idx
+            ON dashboard_events (guild_id, created_at DESC);
+        """)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS leaves (
                 guild_id TEXT,
@@ -764,6 +780,90 @@ def _raw_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_first=Fa
 
 async def async_get_joins_in_range(guild_id, start_dt=None, limit=None, newest_first=False):
     return await asyncio.to_thread(_raw_get_joins_in_range, guild_id, start_dt, limit, newest_first)
+
+
+def _raw_record_dashboard_event(guild_id, event_type, name, success=True, duration_ms=None, details=None):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO dashboard_events
+                (guild_id, event_type, name, success, duration_ms, details)
+            VALUES (%s, %s, %s, %s, %s, %s);
+        """, (str(guild_id), event_type, name, bool(success), duration_ms, details))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_record_dashboard_event(guild_id, event_type, name, success=True, duration_ms=None, details=None):
+    await asyncio.to_thread(
+        _raw_record_dashboard_event,
+        guild_id, event_type, name, success, duration_ms, details,
+    )
+
+
+def _raw_get_dashboard_telemetry(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE event_type = 'command'
+                                  AND created_at >= NOW() - INTERVAL '24 hours') AS commands_today,
+                COUNT(*) FILTER (WHERE event_type = 'command' AND NOT success
+                                  AND created_at >= NOW() - INTERVAL '24 hours') AS command_errors,
+                COUNT(*) FILTER (WHERE event_type = 'command'
+                                  AND created_at >= NOW() - INTERVAL '24 hours') AS command_events
+            FROM dashboard_events
+            WHERE guild_id = %s;
+        """, (str(guild_id),))
+        command_totals = cursor.fetchone() or {}
+        cursor.execute("""
+            SELECT name, COUNT(*) AS uses
+            FROM dashboard_events
+            WHERE guild_id = %s AND event_type = 'command'
+              AND created_at >= NOW() - INTERVAL '24 hours'
+            GROUP BY name ORDER BY uses DESC, name ASC LIMIT 1;
+        """, (str(guild_id),))
+        most_used = cursor.fetchone() or {}
+        cursor.execute("""
+            SELECT event_type, name, success, details, created_at
+            FROM dashboard_events
+            WHERE guild_id = %s AND event_type = 'admin'
+            ORDER BY created_at DESC LIMIT 5;
+        """, (str(guild_id),))
+        admin_events = cursor.fetchall()
+        cursor.execute("""
+            SELECT COUNT(*) FILTER (WHERE event_type = 'sync' AND NOT success) AS sync_failures,
+                   COUNT(*) FILTER (WHERE event_type = 'sync') AS sync_attempts
+            FROM dashboard_events
+            WHERE guild_id = %s AND created_at >= NOW() - INTERVAL '30 days';
+        """, (str(guild_id),))
+        sync = cursor.fetchone() or {}
+        cursor.execute("""
+            SELECT COALESCE(source, 'unknown') AS source,
+                   COUNT(*) AS songs,
+                   COUNT(*) FILTER (WHERE COALESCE(synced, 0) = 1) AS synced
+            FROM songs
+            WHERE guild_id = %s
+            GROUP BY COALESCE(source, 'unknown')
+            ORDER BY songs DESC;
+        """, (guild_id,))
+        providers = cursor.fetchall()
+        cursor.close()
+        return {
+            "commands": command_totals,
+            "most_used": most_used,
+            "admin_events": admin_events,
+            "sync": sync,
+            "providers": providers,
+        }
+    finally:
+        release_db_conn(conn)
+
+
 
 
 def _raw_get_analytics_insights(guild_id):
