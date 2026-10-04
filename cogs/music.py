@@ -15,6 +15,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 import asyncio
+import re
 from datetime import datetime, timezone, timedelta
 
 import discord
@@ -32,7 +33,7 @@ from core.components import SimpleLayout, Layout, footer_line, notice
 from core.helpers import create_music_card, format_elapsed
 from core.music_utils import (
     find_music_link, fetch_song_metadata, search_song_metadata,
-    lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_track_ids,
+    lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_tracks,
 )
 from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView
 
@@ -107,13 +108,22 @@ class MusicCog(commands.Cog, name="MusicCog"):
         if not SPOTIFY_PLAYLIST_ID:
             return
         rows = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
-        playlist_ids = await spotify_playlist_track_ids(self.bot.http_session)
-        if playlist_ids is None:
+        playlist_tracks = await spotify_playlist_tracks(self.bot.http_session)
+        if playlist_tracks is None:
             return
+        playlist_ids = {track["id"] for track in playlist_tracks}
+        playlist_keys = {
+            re.sub(r"[^a-z0-9]+", " ", f"{track['artist']} {track['title']}".casefold()).strip()
+            for track in playlist_tracks
+        }
         matched = 0
         for row in rows:
             track_id = (row["url"] or "").split("spotify.com/track/", 1)[-1].split("?", 1)[0]
-            if track_id in playlist_ids:
+            song_key = re.sub(
+                r"[^a-z0-9]+", " ",
+                f"{row.get('artist') or ''} {row.get('title') or ''}".casefold(),
+            ).strip()
+            if track_id in playlist_ids or song_key in playlist_keys:
                 if not row.get("synced"):
                     await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
                 matched += 1
