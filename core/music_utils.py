@@ -487,7 +487,7 @@ async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
         return set()
     token = await _get_spotify_user_token(session)
     if not token:
-        return set()
+        return None
     ids = set()
     headers = {"Authorization": f"Bearer {token}"}
     offset = 0
@@ -500,7 +500,7 @@ async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
                 timeout=aiohttp.ClientTimeout(total=8),
             ) as resp:
                 if resp.status != 200:
-                    return set()
+                    return None
                 data = await resp.json(content_type=None)
             for item in data.get("items") or []:
                 track_id = ((item.get("track") or {}).get("id"))
@@ -528,7 +528,8 @@ async def sync_to_spotify(session: aiohttp.ClientSession, track_url: str) -> boo
     try:
         track_id = track_url.split("track/")[1].split("?")[0]
         uri = f"spotify:track:{track_id}"
-        if track_id in await spotify_playlist_track_ids(session):
+        playlist_ids = await spotify_playlist_track_ids(session)
+        if playlist_ids is not None and track_id in playlist_ids:
             return True
         token = await _get_spotify_user_token(session)
         for attempt in range(2):
