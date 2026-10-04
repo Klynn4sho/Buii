@@ -153,6 +153,17 @@ class BuiiBot(commands.Bot):
         if self.http_session is None:
             self.http_session = aiohttp.ClientSession()
 
+        # Spotify playlist endpoints are available only when the configured
+        # Spotify user account is Premium. Cache this capability once at
+        # startup so the bot and dashboard expose the same feature state.
+        from core.music_utils import spotify_account_is_premium
+        try:
+            self.spotify_premium = await spotify_account_is_premium(self.http_session)
+        except Exception:
+            logger.exception("Spotify Premium capability check failed")
+            self.spotify_premium = False
+        logger.info("Spotify playlist sync capability: %s", "enabled" if self.spotify_premium else "hidden")
+
         for extension in EXTENSIONS:
             try:
                 await self.load_extension(extension)
