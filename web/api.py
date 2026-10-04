@@ -33,6 +33,13 @@ logger = logging.getLogger(__name__)
 SNOWFLAKE_RE = re.compile(r"^[0-9]{17,20}$")
 
 
+PLAYLIST_SYNC_COMMANDS = frozenset({"synctoplaylist", "rebuildplaylist"})
+
+
+def spotify_premium_enabled():
+    return bool(getattr(current_app.bot, "spotify_premium", False))
+
+
 def _parse_optional_snowflake(value, field_name):
     if value in (None, ""):
         return None
@@ -253,7 +260,8 @@ def guild_analytics(guild_id):
             "excellent": int(ratings.get("excellent") or 0),
             "total": int(ratings.get("total") or 0),
         },
-        "sync_summary": sync_summary,
+        "sync_summary": sync_summary if spotify_premium_enabled() else {},
+        "spotify_premium": spotify_premium_enabled(),
         "telemetry": {
             "commands_today": int(command_totals.get("commands_today") or 0),
             "command_errors": int(command_totals.get("command_errors") or 0),
@@ -342,7 +350,7 @@ def guild_music_insights(guild_id):
             for r in data["requesters"]
         ],
         "sync": {
-            "playlist_configured": bool(SPOTIFY_PLAYLIST_ID),
+            "playlist_configured": bool(SPOTIFY_PLAYLIST_ID) and spotify_premium_enabled(),
             "total": int(sync.get("total") or 0),
             "synced": int(sync.get("synced") or 0),
             "pending": int(sync.get("pending") or 0),
@@ -491,7 +499,11 @@ def patch_config(guild_id):
 @bp.route("/api/commands")
 @login_required
 def commands_list():
-    return jsonify({"commands": COMMANDS, "categories": CATEGORY_LABELS})
+    commands = [
+        command for command in COMMANDS
+        if spotify_premium_enabled() or command["name"] not in PLAYLIST_SYNC_COMMANDS
+    ]
+    return jsonify({"commands": commands, "categories": CATEGORY_LABELS})
 
 
 # ======================================================================
