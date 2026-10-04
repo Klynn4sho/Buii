@@ -308,7 +308,7 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
                 f"Command `{attempted}` does not exist",
                 f"Try `{prefix}help` to see every available command.",
             )
-        await ctx.send(view=view)
+        await ctx.send(view=view, ephemeral=bool(ctx.interaction))
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
@@ -319,7 +319,7 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
             f"{command.description or command.short_doc or 'View command details.'}\n"
             f"-# Syntax: `{prefix}{command.qualified_name} {signature}` | `/{command.qualified_name} {signature}`"
         )
-        await ctx.send(view=_command_hint_view(command.qualified_name, body))
+        await ctx.send(view=_command_hint_view(command.qualified_name, body), ephemeral=bool(ctx.interaction))
         return
 
     if isinstance(error, commands.CommandInvokeError):
@@ -354,7 +354,7 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
             text = "❌ Something went wrong running that command. The error was logged."
 
     try:
-        await ctx.send(view=notice(text))
+        await ctx.send(view=notice(text), ephemeral=bool(ctx.interaction))
     except Exception:
         logger.debug("Could not send command error response", exc_info=True)
 
