@@ -107,8 +107,6 @@ class MusicCog(commands.Cog, name="MusicCog"):
         if not SPOTIFY_PLAYLIST_ID:
             return
         rows = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
-        if not rows:
-            return
         playlist_ids = await spotify_playlist_track_ids(self.bot.http_session)
         if playlist_ids is None:
             return
@@ -116,7 +114,8 @@ class MusicCog(commands.Cog, name="MusicCog"):
         for row in rows:
             track_id = (row["url"] or "").split("spotify.com/track/", 1)[-1].split("?", 1)[0]
             if track_id in playlist_ids:
-                await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
+                if not row.get("synced"):
+                    await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
                 matched += 1
         await asyncio.to_thread(
             database._raw_set_playlist_sync_state,
