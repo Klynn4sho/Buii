@@ -486,6 +486,7 @@ class RatingButton(ui.Button):
             # Editing an existing rating card must not ping the requester again.
             ping_text=None,
             preview_used=bool(song.get("preview_used")),
+            playlist_visible=bool(getattr(bot, "spotify_premium", False)),
         )
 
         await interaction.response.edit_message(view=new_view, attachments=[new_file])
@@ -497,7 +498,7 @@ class RatingView(ui.LayoutView):
                  requester_name: str = None, avg: float = 0.0, count: int = 0,
                  preview_url: str = None, url: str = None, card_file: "discord.File | str | None" = None,
                  accent_rgb: tuple = (88, 101, 242), ping_text: str = None, vote_note: str = None,
-                 preview_used: bool = False):
+                 preview_used: bool = False, playlist_visible: bool = False):
         """`card_file` accepts either a fresh discord.File (uploaded with
         this message) or an "attachment://<filename>" string pointing at an
         attachment that already exists on the message being edited — the
@@ -517,7 +518,7 @@ class RatingView(ui.LayoutView):
             LyricsButton(guild_id, song_id),
             TrackInfoButton(guild_id, song_id),
         ]
-        if SPOTIFY_PLAYLIST_ID:
+        if SPOTIFY_PLAYLIST_ID and playlist_visible:
             link_buttons.append(
                 ui.Button(
                     label="↗ Playlist",
