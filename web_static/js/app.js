@@ -313,6 +313,11 @@ async function loadAnalytics(guildId) {
     const ratings = d.ratings || {};
     const telemetry = d.telemetry || {};
     const syncSummary = d.sync_summary || {};
+    const playlistVisible = Boolean(d.spotify_premium);
+    ["playlistSyncCard", "healthSyncRow", "healthSyncQueueRow"].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) element.hidden = !playlistVisible;
+    });
 
     set("analyticsTrackedInvites", n(growth.tracked_invites));
     set("analyticsCurrentJoins", n(growth.current_joins));
@@ -529,6 +534,11 @@ async function loadMusicInsights(guildId) {
     });
     markUpdated("requestersUpdated");
     const sync = d.sync || {};
+    const playlistVisible = Boolean(d.spotify_premium);
+    ["healthSyncRow", "healthSyncQueueRow"].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) element.hidden = !playlistVisible;
+    });
     const syncText = !sync.playlist_configured ? "Not configured" : `${sync.synced}/${sync.total} synced`;
     document.getElementById("healthSync").textContent = syncText;
     document.getElementById("healthSyncQueue").textContent = sync.playlist_configured ? `${sync.pending} pending` : "Playlist unavailable";
