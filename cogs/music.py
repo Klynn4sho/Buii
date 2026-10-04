@@ -452,17 +452,22 @@ class MusicCog(commands.Cog, name="MusicCog"):
             "Client ID": bool(SPOTIFY_CLIENT_ID),
             "Client secret": bool(SPOTIFY_CLIENT_SECRET),
             "Refresh token": bool(SPOTIFY_REFRESH_TOKEN),
+            "User token": bool(SPOTIFY_USER_TOKEN),
             "Playlist ID": bool(SPOTIFY_PLAYLIST_ID),
         }
-        ready = all(configured.values())
+        can_read = bool(SPOTIFY_PLAYLIST_ID) and (
+            bool(SPOTIFY_REFRESH_TOKEN or SPOTIFY_USER_TOKEN)
+            or bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
+        )
+        can_modify = bool(SPOTIFY_PLAYLIST_ID and (SPOTIFY_REFRESH_TOKEN or SPOTIFY_USER_TOKEN))
         lines = [
             "## SPOTIFY STATUS",
-            f"**Integration** · {'✅ Ready' if ready else '⚠️ Incomplete configuration'}",
-            f"**Authorization** · {'✅ Refresh-token flow enabled' if SPOTIFY_REFRESH_TOKEN else '❌ Refresh token missing'}",
+            f"**Integration** · {'✅ Ready' if can_modify else '⚠️ Read-only or incomplete'}",
+            f"**Authorization** · {'✅ Playlist editing enabled' if can_modify else '⚠️ Playlist editing token missing'}",
+            f"**Playlist read** · {'✅ Available' if can_read else '❌ No usable Spotify credentials'}",
             f"**Playlist** · {'✅ Configured' if SPOTIFY_PLAYLIST_ID else '❌ Playlist ID missing'}",
             "",
             "**Configuration checks**",
-        ]
         lines.extend(
             f"{'✅' if present else '❌'} {label}"
             for label, present in configured.items()
