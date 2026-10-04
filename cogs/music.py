@@ -86,7 +86,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
                     requester_name=song["requested_by_name"], avg=avg, count=count,
                     preview_url=song["preview_url"], url=song["url"], card_file=card_file,
                     accent_rgb=dominant_rgb,
-                    ping_text=(f"<@{song['requested_by_id']}>" if song.get("requested_by_id") else None),
+                    # This is an edit of an existing card, so do not
+                    # reintroduce a requester mention and notify them again.
+                    ping_text=None,
                     preview_used=bool(song.get("preview_used")),
                 )
             await message.edit(view=view, attachments=[card_file])
@@ -169,7 +171,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         items.append(ui.TextDisplay(footer_line("Duplicate detected")))
         await channel.send(
             view=Layout(*items),
-            allowed_mentions=discord.AllowedMentions(users=True),
+            allowed_mentions=discord.AllowedMentions.none(),
         )
 
     async def temp_lock_channel(self, channel: discord.TextChannel, duration: int):
@@ -275,8 +277,8 @@ class MusicCog(commands.Cog, name="MusicCog"):
         lines = []
         for row in rows:
             member = ctx.guild.get_member(row["user_id"]) if ctx.guild else None
-            user_mention = member.mention if member else f"<@{row['user_id']}>"
-            lines.append(f"• {user_mention} — Score: **{row['score']}/10**")
+            display_name = member.display_name if member else f"User {row['user_id']}"
+            lines.append(f"• **{display_name}** — Score: **{row['score']}/10**")
 
         avg, count = await database.get_song_stats(ctx.guild.id, song["id"])
         artist_str = f" by **{song['artist']}**" if song['artist'] else ""
