@@ -538,6 +538,10 @@ async def spotify_playlist_tracks(session: aiohttp.ClientSession):
         if token and token not in tokens:
             tokens.append(token)
     if not tokens:
+        logger.error(
+            "Spotify playlist read skipped: no usable user token, refresh token, "
+            "or client-credentials token is configured"
+        )
         return None
 
     for token in tokens:
@@ -553,8 +557,20 @@ async def spotify_playlist_tracks(session: aiohttp.ClientSession):
                     timeout=aiohttp.ClientTimeout(total=8),
                 ) as resp:
                     if resp.status in (401, 403):
+                        body = (await resp.text())[:240]
+                        logger.warning(
+                            "Spotify playlist token rejected with HTTP %s: %s",
+                            resp.status,
+                            body,
+                        )
                         break
                     if resp.status != 200:
+                        body = (await resp.text())[:240]
+                        logger.error(
+                            "Spotify playlist read returned HTTP %s: %s",
+                            resp.status,
+                            body,
+                        )
                         return None
                     data = await resp.json(content_type=None)
                 for item in data.get("items") or []:
