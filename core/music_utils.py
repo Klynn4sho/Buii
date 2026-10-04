@@ -511,7 +511,7 @@ async def spotify_playlist_track_ids(session: aiohttp.ClientSession):
             offset += 100
     except Exception:
         logger.exception("Spotify playlist reconciliation failed")
-        return set()
+        return None
 
 
 
