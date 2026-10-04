@@ -248,7 +248,20 @@ def _command_hint_view(title: str, body: str, run_label: str | None = None,
 
 
 @bot.event
+async def on_command_completion(ctx: commands.Context):
+    if ctx.guild:
+        asyncio.create_task(database.async_record_dashboard_event(
+            ctx.guild.id, "command", getattr(ctx.command, "qualified_name", "unknown"), True
+        ))
+
+
+@bot.event
 async def on_command_error(ctx: commands.Context, error: commands.CommandError):
+    if ctx.guild:
+        asyncio.create_task(database.async_record_dashboard_event(
+            ctx.guild.id, "command", getattr(ctx.command, "qualified_name", None) or getattr(ctx, "invoked_with", None) or "unknown", False,
+            details=type(error).__name__,
+        ))
     if isinstance(error, commands.CommandNotFound):
         attempted = getattr(error, "command_name", None) or ctx.invoked_with or "that command"
         names = [command.name for command in bot.commands if not command.hidden]
