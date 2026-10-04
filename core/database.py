@@ -1795,9 +1795,9 @@ def _raw_get_unsynced_spotify_songs(guild_id):
             SELECT id, url, title, artist, synced
             FROM songs
             WHERE guild_id = %s
-              AND url LIKE '%spotify.com/track/%'
+              AND url LIKE %s
             ORDER BY id;
-        """, (guild_id,))
+        """, (guild_id, "%spotify.com/track/%"))
         rows = cursor.fetchall()
         cursor.close()
         return rows
