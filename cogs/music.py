@@ -100,8 +100,14 @@ class MusicCog(commands.Cog, name="MusicCog"):
     async def on_ready(self):
         if not self._ready_once:
             self._ready_once = True
-            await self.reconcile_playlist_state()
-            await self.close_expired_songs()
+            try:
+                await self.reconcile_playlist_state()
+            except Exception:
+                logger.exception("[music] startup playlist reconciliation failed")
+            try:
+                await self.close_expired_songs()
+            except Exception:
+                logger.exception("[music] startup expiry recovery failed")
             self.expiry_sweep_loop.start()
 
     async def reconcile_playlist_state(self):
