@@ -1744,7 +1744,7 @@ def _raw_get_unsynced_spotify_songs(guild_id):
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
         cursor.execute("""
-            SELECT id, url, synced
+            SELECT id, url, title, artist, synced
             FROM songs
             WHERE guild_id = %s
               AND url LIKE '%spotify.com/track/%'
