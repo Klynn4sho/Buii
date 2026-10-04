@@ -56,6 +56,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
                 row["guild_id"], row["id"], row["song_number"],
                 url=row["url"],
                 preview_used=bool(row["preview_used"]),
+                playlist_visible=bool(getattr(self.bot, "spotify_premium", False)),
             ))
 
     def cog_unload(self):
@@ -91,6 +92,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
                     # reintroduce a requester mention and notify them again.
                     ping_text=None,
                     preview_used=bool(song.get("preview_used")),
+                    playlist_visible=bool(getattr(self.bot, "spotify_premium", False)),
                 )
             await message.edit(view=view, attachments=[card_file])
         except Exception:
@@ -112,7 +114,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
     async def reconcile_playlist_state(self):
         """Mark database songs that are already present in the configured playlist."""
-        if not SPOTIFY_PLAYLIST_ID:
+        if not SPOTIFY_PLAYLIST_ID or not getattr(self.bot, "spotify_premium", False):
             return
         rows = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
         playlist_tracks = await spotify_playlist_tracks(self.bot.http_session)
