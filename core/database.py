@@ -1236,13 +1236,19 @@ def _raw_get_music_leaderboard(guild_id, limit, min_votes, min_score=0.0):
     conn = get_db_conn()
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
-        cursor.execute('''
+        query = '''
             SELECT s.id, s.song_number, s.title, s.artist, s.created_at, AVG(r.score) AS avg_score, COUNT(r.score) AS votes
             FROM songs s JOIN ratings r ON s.id = r.song_id
             WHERE s.guild_id = %s GROUP BY s.id
             HAVING COUNT(r.score) >= %s AND AVG(r.score) >= %s
-            ORDER BY avg_score DESC, votes DESC LIMIT %s;
-        ''', (guild_id, min_votes, min_score, limit))
+            ORDER BY avg_score DESC, votes DESC
+        '''
+        params = [guild_id, min_votes, min_score]
+        if limit is not None:
+            query += " LIMIT %s"
+            params.append(max(1, min(int(limit), 10000)))
+        query += ";"
+        cursor.execute(query, tuple(params))
         rows = cursor.fetchall()
         cursor.close()
         return rows
