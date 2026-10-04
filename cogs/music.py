@@ -120,7 +120,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
             latest = await database.get_song(guild_id, song_id)
             if not latest or latest.get("synced"):
                 return False
-            if await sync_to_spotify(self.bot.http_session, latest["url"]):
+            sync_success = await sync_to_spotify(self.bot.http_session, latest["url"])
+            await database.async_record_dashboard_event(guild_id, "sync", "spotify", sync_success)
+            if sync_success:
                 await database.mark_song_synced(guild_id, song_id)
                 return True
         return False
@@ -386,6 +388,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
         await ctx.defer(ephemeral=True)
         success = await sync_to_spotify(self.bot.http_session, song["url"])
+        await database.async_record_dashboard_event(ctx.guild.id, "sync", "spotify", success)
         if success:
             await database.mark_song_synced(ctx.guild.id, song["id"])
             await self.refresh_song_message(ctx.guild.id, song["id"])
