@@ -292,7 +292,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
-    @commands.hybrid_command(name="songratings", aliases=["who-rated", "songvotes"], description="Check individual member ratings for a specific song ID.")
+    @commands.hybrid_command(name="songratings", aliases=["sr", "who-rated", "songvotes"], description="Check individual member ratings for a specific song ID.")
     @has_mod_permission()
     async def songratings(self, ctx: commands.Context, song_id: int):
         song = await database.get_song_by_number(ctx.guild.id, song_id)
@@ -325,7 +325,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @commands.hybrid_command(name="memberratings", aliases=["userratings", "ratingsby"], description="Show every rating submitted by a member.")
+    @commands.hybrid_command(name="memberratings", aliases=["mr", "userratings", "ratingsby"], description="Show every rating submitted by a member.")
     @has_mod_permission()
     @app_commands.describe(member="The member whose ratings to inspect", page="Page number")
     async def memberratings(self, ctx: commands.Context, member: discord.Member, page: int = 1):
@@ -357,7 +357,39 @@ class MusicCog(commands.Cog, name="MusicCog"):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @commands.hybrid_command(name="closevoting", description="Freeze a song's score so no new votes can be cast.")
+    @commands.hybrid_command(name="voteblacklist", aliases=["vbl"], description="Block or unblock a member from submitting music ratings.")
+    @has_mod_permission()
+    @app_commands.describe(member="Member to block/unblock, or leave empty to list blocked members", remove="Remove the member from the blacklist")
+    async def voteblacklist(self, ctx: commands.Context, member: discord.Member = None, remove: bool = False):
+        if member is None:
+            rows = await database.get_vote_blacklist(ctx.guild.id)
+            if not rows:
+                await ctx.send(view=notice("✅ The vote blacklist is empty."), ephemeral=True)
+                return
+            lines = []
+            for user_id, _created_at in rows:
+                blocked_member = ctx.guild.get_member(int(user_id))
+                label = blocked_member.mention if blocked_member else f"<@{user_id}>"
+                lines.append(f"• {label}")
+            await ctx.send(
+                view=SimpleLayout("## 🚫 Vote Blacklist\n" + "\n".join(lines)),
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return
+
+        await database.set_vote_blacklist(ctx.guild.id, member.id, blocked=not remove)
+        if remove:
+            text = f"✅ {member.mention} can submit music ratings again."
+        else:
+            text = f"🚫 {member.mention} is now blocked from submitting music ratings."
+        await ctx.send(
+            view=SimpleLayout(text),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @commands.hybrid_command(name="closevoting", aliases=["cv"], description="Freeze a song's score so no new votes can be cast.")
     @has_mod_permission()
     async def closevoting(self, ctx: commands.Context, song_id: int):
         song = await database.get_song_by_number(ctx.guild.id, song_id)
@@ -383,7 +415,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         )
         await ctx.send(view=SimpleLayout(text))
 
-    @commands.hybrid_command(name="spotify", aliases=["spotify_status", "spotifyinfo"], description="Show Spotify integration status without exposing secrets.")
+    @commands.hybrid_command(name="spotify", aliases=["sinfo", "spotify_status", "spotifyinfo"], description="Show Spotify integration status without exposing secrets.")
     @has_mod_permission()
     async def spotify_status(self, ctx: commands.Context):
         configured = {
@@ -417,7 +449,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         else:
             await ctx.send(view=spotify_view)
 
-    @commands.hybrid_command(name="synctoplaylist", description="Sync a locked, qualifying song to the Spotify playlist.")
+    @commands.hybrid_command(name="synctoplaylist", aliases=["stp", "syncsong"], description="Sync a locked, qualifying song to the Spotify playlist.")
     @has_mod_permission()
     async def synctoplaylist(self, ctx: commands.Context, song_id: int):
         if ctx.guild.id != MUSIC_GUILD_ID:
@@ -470,7 +502,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             )
 
     @commands.hybrid_command(
-        name="musicprofile",
+        name="musicprofile", aliases=["mp", "myratings"],
         aliases=["myratings"],
         description="View your music profile, or another member's profile.",
     )
@@ -515,7 +547,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         await database.async_set_music_config(ctx.guild.id, channel_id=target_channel.id)
         await ctx.send(view=SimpleLayout(f"🎵 **MUSIC CHANNEL BOUND**\nMusic link detection restricted to #{target_channel.name}."))
 
-    @commands.hybrid_command(name="setmusicrole", description="Select a role to ping when a new song is posted. Omit the role to clear it.")
+    @commands.hybrid_command(name="setmusicrole", aliases=["smr"], description="Select a role to ping when a new song is posted. Omit the role to clear it.")
     @has_mod_permission()
     async def setmusicrole(self, ctx: commands.Context, role: discord.Role = None):
         if role is None:
@@ -525,7 +557,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             await database.async_set_music_config(ctx.guild.id, role_id=role.id)
             await ctx.send(view=SimpleLayout(f"🔔 **MUSIC ROLE UPDATED**\nWill now ping {role.name} for new songs."))
 
-    @commands.hybrid_command(name="setmusiclock", description="Set channel lock duration (in seconds) after a song is posted. Omit seconds to disable the lock.")
+    @commands.hybrid_command(name="setmusiclock", aliases=["sml"], description="Set channel lock duration (in seconds) after a song is posted. Omit seconds to disable the lock.")
     @has_mod_permission()
     async def setmusiclock(self, ctx: commands.Context, seconds: int = 0):
         if seconds < 0:
@@ -535,7 +567,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         status = f"Channel will lock for **{seconds} seconds**." if seconds > 0 else "Channel lock disabled."
         await ctx.send(view=SimpleLayout(f"⏱️ **MUSIC COOLDOWN UPDATED**\n{status}"))
 
-    @commands.command(name="song")
+    @commands.command(name="song", aliases=["s"])
     async def song_command(self, ctx: commands.Context, *, query: str):
         try:
             title, artist, cover_url, track_url, preview_url = await search_song_metadata(
@@ -632,7 +664,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             except Exception:
                 logger.debug("Non-fatal exception suppressed", exc_info=True)
 
-    @commands.hybrid_command(name="renumbersongs", description="Re-sequences song IDs to close gaps left by deletions, and repairs live rating buttons.")
+    @commands.hybrid_command(name="renumbersongs", aliases=["rs"], description="Re-sequences song IDs to close gaps left by deletions, and repairs live rating buttons.")
     @commands.has_permissions(administrator=True)
     async def renumbersongs(self, ctx: commands.Context):
         view = RenumberConfirmView(ctx.author.id)
