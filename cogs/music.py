@@ -337,8 +337,9 @@ class MusicCog(commands.Cog, name="MusicCog"):
 
     @commands.hybrid_command(name="memberratings", aliases=["mr", "userratings", "ratingsby"], description="Show every rating submitted by a member.")
     @has_mod_permission()
-    @app_commands.describe(member="The member whose ratings to inspect", page="Page number")
-    async def memberratings(self, ctx: commands.Context, member: discord.Member, page: int = 1):
+    @app_commands.describe(member="Member to inspect (defaults to you)", page="Page number")
+    async def memberratings(self, ctx: commands.Context, member: discord.Member = None, page: int = 1):
+        member = member or ctx.author
         page_size = 15
         total = await database.count_member_ratings(ctx.guild.id, member.id)
         if not total:
