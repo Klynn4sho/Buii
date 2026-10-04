@@ -638,6 +638,177 @@ class MemberRatingsView(ui.LayoutView):
         await self._show_page(interaction, self.page + 1)
 
 
+class MusicProfileView(ui.LayoutView):
+    def __init__(
+        self,
+        guild_id: int,
+        member_id: int,
+        member_name: str,
+        owner_id: int,
+        profile_text: str,
+        avatar_url: str,
+        requested_total: int,
+    ):
+        super().__init__(timeout=900)
+        self.guild_id = guild_id
+        self.member_id = member_id
+        self.member_name = member_name
+        self.owner_id = owner_id
+        self.profile_text = profile_text
+        self.avatar_url = avatar_url
+        self.requested_total = requested_total
+
+        requested = ui.Button(
+            label=f"Requested songs ({requested_total})",
+            style=discord.ButtonStyle.secondary,
+            disabled=requested_total == 0,
+        )
+        requested.callback = self.on_requested_songs
+
+        self.add_item(ui.Container(
+            ui.Section(
+                ui.TextDisplay(profile_text),
+                accessory=ui.Thumbnail(media=avatar_url),
+            ),
+            ui.ActionRow(requested),
+        ))
+
+    async def on_requested_songs(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                view=notice("❌ These controls belong to the moderator who ran the command."),
+                ephemeral=True,
+            )
+            return
+        rows = await database.get_member_requested_songs(
+            self.guild_id,
+            self.member_id,
+            limit=MemberRequestedSongsView.PAGE_SIZE,
+            offset=0,
+        )
+        await interaction.response.edit_message(
+            view=MemberRequestedSongsView(
+                self.guild_id,
+                self.member_id,
+                self.member_name,
+                self.owner_id,
+                self.profile_text,
+                self.avatar_url,
+                self.requested_total,
+                rows,
+                page=1,
+            )
+        )
+
+
+class MemberRequestedSongsView(ui.LayoutView):
+    PAGE_SIZE = 10
+
+    def __init__(
+        self,
+        guild_id: int,
+        member_id: int,
+        member_name: str,
+        owner_id: int,
+        profile_text: str,
+        avatar_url: str,
+        total: int,
+        rows: list[dict],
+        page: int = 1,
+    ):
+        super().__init__(timeout=900)
+        self.guild_id = guild_id
+        self.member_id = member_id
+        self.member_name = member_name
+        self.owner_id = owner_id
+        self.profile_text = profile_text
+        self.avatar_url = avatar_url
+        self.total = total
+        self.total_pages = max(1, (total + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.page = max(1, min(page, self.total_pages))
+        self.rows = rows
+
+        previous = ui.Button(label="Previous", style=discord.ButtonStyle.secondary, disabled=self.page <= 1)
+        previous.callback = self.on_previous_page
+        page_label = ui.Button(label=f"Page {self.page}/{self.total_pages}", style=discord.ButtonStyle.secondary, disabled=True)
+        next_page = ui.Button(label="Next", style=discord.ButtonStyle.secondary, disabled=self.page >= self.total_pages)
+        next_page.callback = self.on_next_page
+        back = ui.Button(label="Back to profile", style=discord.ButtonStyle.secondary)
+        back.callback = self.on_back
+
+        self.add_item(ui.Container(
+            ui.TextDisplay(self._render_text()),
+            ui.ActionRow(previous, page_label, next_page, back),
+        ))
+
+    def _render_text(self) -> str:
+        lines = [
+            f"## Requested songs by {self.member_name}",
+            f"**Total requested:** {self.total} · **Page:** {self.page}/{self.total_pages}",
+            "",
+        ]
+        for row in self.rows:
+            artist = f" — {row['artist']}" if row["artist"] else ""
+            status = "playlist" if row.get("synced") else "closed" if row.get("closed") else "open"
+            lines.append(
+                f"• **ID {row['song_number']} · {row['title']}**{artist} · **{status}**"
+            )
+        lines.append(footer_line("Music Profile · Requested Songs"))
+        return "\n".join(lines)
+
+    async def _show_page(self, interaction: discord.Interaction, page: int):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                view=notice("❌ These controls belong to the moderator who ran the command."),
+                ephemeral=True,
+            )
+            return
+        rows = await database.get_member_requested_songs(
+            self.guild_id,
+            self.member_id,
+            limit=self.PAGE_SIZE,
+            offset=(page - 1) * self.PAGE_SIZE,
+        )
+        await interaction.response.edit_message(
+            view=MemberRequestedSongsView(
+                self.guild_id,
+                self.member_id,
+                self.member_name,
+                self.owner_id,
+                self.profile_text,
+                self.avatar_url,
+                self.total,
+                rows,
+                page=page,
+            )
+        )
+
+    async def on_previous_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page - 1)
+
+    async def on_next_page(self, interaction: discord.Interaction):
+        await self._show_page(interaction, self.page + 1)
+
+    async def on_back(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                view=notice("❌ These controls belong to the moderator who ran the command."),
+                ephemeral=True,
+            )
+            return
+        await interaction.response.edit_message(
+            view=MusicProfileView(
+                self.guild_id,
+                self.member_id,
+                self.member_name,
+                self.owner_id,
+                self.profile_text,
+                self.avatar_url,
+                self.total,
+            )
+        )
+
+
 class SongSearchModal(ui.Modal, title="Search songs"):
     query = ui.TextInput(
         label="Song title or artist",
