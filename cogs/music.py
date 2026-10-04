@@ -26,13 +26,13 @@ from core.checks import has_mod_permission
 from core.config import (
     RATING_WINDOW_HOURS,
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
-    SPOTIFY_PLAYLIST_ID,
+    SPOTIFY_PLAYLIST_ID, MUSIC_GUILD_ID,
 )
 from core.components import SimpleLayout, Layout, footer_line, notice
 from core.helpers import create_music_card, format_elapsed
 from core.music_utils import (
     find_music_link, fetch_song_metadata, search_song_metadata,
-    lookup_song_genre, sync_to_spotify, remove_from_spotify,
+    lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_track_ids,
 )
 from views.music_views import RatingView, ClosedRatingView, RenumberConfirmView, SongLeaderboardView
 
@@ -99,7 +99,23 @@ class MusicCog(commands.Cog, name="MusicCog"):
     async def on_ready(self):
         if not self._ready_once:
             self._ready_once = True
+            await self.reconcile_playlist_state()
             self.expiry_sweep_loop.start()
+
+    async def reconcile_playlist_state(self):
+        """Mark database songs that are already present in the configured playlist."""
+        if not SPOTIFY_PLAYLIST_ID:
+            return
+        rows = await database.get_unsynced_spotify_songs(MUSIC_GUILD_ID)
+        if not rows:
+            return
+        playlist_ids = await spotify_playlist_track_ids(self.bot.http_session)
+        if not playlist_ids:
+            return
+        for row in rows:
+            track_id = (row["url"] or "").split("spotify.com/track/", 1)[-1].split("?", 1)[0]
+            if track_id in playlist_ids:
+                await database.mark_song_synced(MUSIC_GUILD_ID, row["id"])
 
     async def sync_qualifying_locked_song(self, guild_id: int, song_id: int):
         """Sync only songs that finished the normal 12-hour rating window."""
@@ -191,8 +207,14 @@ class MusicCog(commands.Cog, name="MusicCog"):
         except Exception:
             logger.debug("Non-fatal exception suppressed", exc_info=True)
 
-    async def post_song(self, channel, source, url, title, artist, requester: discord.abc.User,
+    async def post_song(self, channel, source, url, title, artist: discord.abc.User,
                          guild_id: int, channel_id: int, cover_url=None, preview_url=None):
+        if int(guild_id or 0) != MUSIC_GUILD_ID:
+            await channel.send(
+                view=notice("❌ Music submissions are enabled only in the configured music server."),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return None
         if not preview_url and title:
             q = f"{artist} {title}" if artist else title
             _, _, fallback_cover, _, fallback_preview = await search_song_metadata(self.bot.http_session, q)
