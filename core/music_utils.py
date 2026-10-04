@@ -449,6 +449,9 @@ async def _get_spotify_user_token(session: aiohttp.ClientSession, force_refresh:
     return SPOTIFY_USER_TOKEN
 
 
+_spotify_token_cache = {"token": None, "expires_at": 0}
+
+
 async def _get_spotify_token(session: aiohttp.ClientSession):
     if not (SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET):
         return None
