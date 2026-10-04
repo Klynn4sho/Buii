@@ -446,7 +446,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             return
         target_channel = channel or ctx.channel
         await database.async_set_music_config(ctx.guild.id, channel_id=target_channel.id)
-        await ctx.send(view=SimpleLayout(f"🎵 **MUSIC CHANNEL BOUND**\nMusic link detection restricted to {f"#{target_channel.name}"}."))
+        await ctx.send(view=SimpleLayout(f"🎵 **MUSIC CHANNEL BOUND**\nMusic link detection restricted to #{target_channel.name}."))
 
     @commands.hybrid_command(name="setmusicrole", description="Select a role to ping when a new song is posted. Omit the role to clear it.")
     @has_mod_permission()
