@@ -573,10 +573,10 @@ class MusicCog(commands.Cog, name="MusicCog"):
         await ctx.send(
             view=SimpleLayout(
                 "## ✅ Playlist rebuilt\n"
-                f"Removed existing tracks: **{removed}**\\n"
-                f"Added qualifying bot tracks: **{added}**\\n"
-                f"Skipped non-qualifying songs: **{rejected}**\\n"
-                f"Removal failures: **{remove_failures}** · Add failures: **{add_failures}**\\n"
+                f"Removed existing tracks: **{removed}**\n"
+                f"Added qualifying bot tracks: **{added}**\n"
+                f"Skipped non-qualifying songs: **{rejected}**\n"
+                f"Removal failures: **{remove_failures}** · Add failures: **{add_failures}**\n"
                 + footer_line("Spotify Playlist Rebuild")
             ),
             ephemeral=True,
