@@ -934,6 +934,41 @@ async def async_get_invitees(guild_id, inviter_name=None, invite_code=None, limi
     return await asyncio.to_thread(_raw_get_invitees, guild_id, inviter_name, invite_code, limit)
 
 
+def _raw_get_invite_code_detail(guild_id, invite_code, limit=25):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute('''
+            SELECT inviter_name, inviter_id, invite_source,
+                   COUNT(*) AS join_count,
+                   COUNT(*) FILTER (WHERE account_age_days < 7) AS flagged_count,
+                   MAX(invite_uses) AS latest_uses
+            FROM joins
+            WHERE guild_id = %s AND invite_code = %s
+            GROUP BY inviter_name, inviter_id, invite_source
+            ORDER BY join_count DESC, inviter_name ASC;
+        ''', (str(guild_id), invite_code))
+        summaries = cursor.fetchall()
+        cursor.execute('''
+            SELECT user_id, user_name, join_date, account_age_days, inviter_name,
+                   inviter_id, invite_source, invite_uses
+            FROM joins
+            WHERE guild_id = %s AND invite_code = %s
+            ORDER BY join_date DESC
+            LIMIT %s;
+        ''', (str(guild_id), invite_code, max(1, min(int(limit), 100))))
+        invitees = cursor.fetchall()
+        cursor.close()
+        return summaries, invitees
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_invite_code_detail(guild_id, invite_code, limit=25):
+    return await asyncio.to_thread(_raw_get_invite_code_detail, guild_id, invite_code, limit)
+
+
+
 # ==========================================================================
 # Music: songs
 # ==========================================================================
