@@ -227,7 +227,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 if len(changed_invites) == 1:
                     inv = changed_invites[0]
                     if inv.inviter is not None:
-                        i_mention = inv.inviter.mention
                         inviter = inv.inviter.name
                         inviter_id = inv.inviter.id
                     used_code = inv.code
@@ -610,7 +609,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             text = "🔕 **ALERT ROLE CLEARED**\nExtreme-risk join alerts will no longer ping a role."
         else:
             await database.async_set_alert_role(ctx.guild.id, role.id)
-            text = f"🚨 **ALERT ROLE SET**\nWill now ping {role.mention} when an extreme-risk (new account, <7d old) join is detected."
+            text = f"🚨 **ALERT ROLE SET**\nWill now ping {role.name} when an extreme-risk (new account, <7d old) join is detected."
         await ctx.send(view=SimpleLayout(text))
 
     @commands.hybrid_command(name="setmodrole", description="Set a role that can manage bot config commands without full Manage Server permission.")
@@ -623,7 +622,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             text = "🔕 **MOD ROLE CLEARED**\nOnly members with Manage Server can use bot config commands now."
         else:
             await database.async_set_mod_role(ctx.guild.id, role.id)
-            text = f"🛠️ **MOD ROLE SET**\n{role.mention} can now use bot config commands (setlog, setprefix, music settings, etc.) without needing Manage Server."
+            text = f"🛠️ **MOD ROLE SET**\n{role.name} can now use bot config commands (setlog, setprefix, music settings, etc.) without needing Manage Server."
         await ctx.send(view=SimpleLayout(text))
 
     @commands.hybrid_command(name="setprefix", aliases=["pfx"], description="Modify server command prefix.")
