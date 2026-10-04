@@ -211,6 +211,45 @@ def guild_growth(guild_id):
     return jsonify({"days": [{"date": d.isoformat(), "joins": c} for d, c in series]})
 
 
+@bp.route("/api/guilds/<guild_id>/analytics")
+@guild_access_required
+def guild_analytics(guild_id):
+    data = database._raw_get_analytics_insights(int(guild_id))
+    growth = data["growth"] or {}
+    retention = data["retention"] or {}
+    returning = data["returning"] or {}
+    queue = data["queue"] or {}
+    ratings = data["ratings"] or {}
+    return jsonify({
+        "growth": {
+            "current_joins": int(growth.get("current_joins") or 0),
+            "previous_joins": int(growth.get("previous_joins") or 0),
+            "tracked_invites": int(growth.get("tracked_invites") or 0),
+        },
+        "retention": {
+            "mature_joins": int(growth.get("mature_joins") or 0),
+            "retained_joins": int(retention.get("retained_joins") or 0),
+            "returning_members": int(returning.get("returning_members") or 0),
+        },
+        "risk": {
+            "new_account": int(growth.get("new_account_risk") or 0),
+            "ambiguous_invites": int(growth.get("ambiguous_invites") or 0),
+        },
+        "queue": {
+            "open_songs": int(queue.get("open_songs") or 0),
+            "awaiting_preview": int(queue.get("awaiting_preview") or 0),
+        },
+        "ratings": {
+            "low": int(ratings.get("low") or 0),
+            "below_average": int(ratings.get("below_average") or 0),
+            "average": int(ratings.get("average") or 0),
+            "good": int(ratings.get("good") or 0),
+            "excellent": int(ratings.get("excellent") or 0),
+            "total": int(ratings.get("total") or 0),
+        },
+    })
+
+
 @bp.route("/api/guilds/<guild_id>/leaderboard")
 @guild_access_required
 def guild_leaderboard(guild_id):
