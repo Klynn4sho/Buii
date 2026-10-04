@@ -26,7 +26,7 @@ from core import database
 from core.checks import has_mod_permission, has_admin_permission
 from core.config import (
     RATING_WINDOW_HOURS,
-    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
+    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_USER_TOKEN, SPOTIFY_REFRESH_TOKEN,
     SPOTIFY_PLAYLIST_ID, MUSIC_GUILD_ID,
 )
 from core.components import SimpleLayout, Layout, footer_line, notice
