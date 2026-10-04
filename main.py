@@ -341,9 +341,10 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
         text = f"⏱️ That command is on cooldown. Try again in {error.retry_after:.1f}s."
     else:
         reference = _error_reference()
-        logger.exception(
+        logger.error(
             "Unhandled command error ref=%s in %r (%s / %s)",
             reference, ctx.command, ctx.guild, ctx.author,
+            exc_info=(type(error), error, getattr(error, "__traceback__", None)),
         )
         if _is_bypass_user(ctx.author.id):
             text = (
@@ -371,7 +372,12 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
         message = f"⏱️ That command is on cooldown. Try again in {error.retry_after:.1f}s."
     else:
         reference = _error_reference()
-        logger.exception("Unhandled app command error ref=%s in %r", reference, interaction.command)
+        logger.error(
+            "Unhandled app command error ref=%s in %r",
+            reference,
+            interaction.command,
+            exc_info=(type(error), error, getattr(error, "__traceback__", None)),
+        )
         if _is_bypass_user(interaction.user.id):
             message = (
                 "❌ Something went wrong running that command. "
