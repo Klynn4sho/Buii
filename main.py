@@ -177,6 +177,17 @@ class BuiiBot(commands.Bot):
                         "Critical extension cogs.admin failed to load; refusing to start"
                     ) from error
 
+        if not self.spotify_premium:
+            # Keep the implementation loaded for a future Premium account,
+            # but remove sync commands from both local help and Discord's
+            # registered application-command surface while unavailable.
+            hidden_playlist_commands = {"synctoplaylist", "rebuildplaylist"}
+            for command in self.commands:
+                if command.name in hidden_playlist_commands:
+                    command.hidden = True
+            for command_name in hidden_playlist_commands:
+                self.tree.remove_command(command_name)
+
         self.audit_command_surface()
 
         try:
