@@ -468,6 +468,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
             f"**Playlist** · {'✅ Configured' if SPOTIFY_PLAYLIST_ID else '❌ Playlist ID missing'}",
             "",
             "**Configuration checks**",
+        ]
         lines.extend(
             f"{'✅' if present else '❌'} {label}"
             for label, present in configured.items()
