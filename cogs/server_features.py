@@ -72,7 +72,16 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             return
 
         if text.casefold().startswith("channel "):
-            value = text.split(None, 1)[1].strip()
+            channel_parts = text.split(None, 2)
+            channel_slot = None
+            if len(channel_parts) == 3 and channel_parts[1].isdigit():
+                channel_slot = int(channel_parts[1])
+                value = channel_parts[2].strip()
+                if not 1 <= channel_slot <= 5:
+                    await ctx.send(view=notice("Sticky slots must be numbered 1 through 5."), ephemeral=True)
+                    return
+            else:
+                value = text.split(None, 1)[1].strip()
             match = re.fullmatch(r"<#(\d+)>", value)
             channel = ctx.guild.get_channel(int(match.group(1))) if match else None
             if channel is None:
@@ -81,10 +90,14 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
                     ctx.guild.text_channels,
                 )
             if not isinstance(channel, discord.TextChannel):
-                await ctx.send(view=notice("Choose a text channel mention, such as sm channel #music."), ephemeral=True)
+                await ctx.send(view=notice("Choose a text channel mention, such as sm channel 1 #music."), ephemeral=True)
                 return
-            await database.async_set_sticky_channel(ctx.guild.id, channel.id)
-            await ctx.send(view=notice(f"Sticky messages will now target {channel.mention}."), ephemeral=True)
+            if channel_slot is None:
+                await database.async_set_sticky_channel(ctx.guild.id, channel.id)
+                await ctx.send(view=notice(f"Sticky messages will now target {channel.mention} by default."), ephemeral=True)
+            else:
+                await database.async_set_sticky_slot_channel(ctx.guild.id, channel_slot, channel.id)
+                await ctx.send(view=notice(f"Sticky message {channel_slot} will now target {channel.mention}."), ephemeral=True)
             return
 
         slot = 1
@@ -92,7 +105,9 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         if parts[0].isdigit() and 1 <= int(parts[0]) <= 5:
             slot = int(parts[0])
             text = parts[1].strip() if len(parts) > 1 else ""
-        target_id = await database.async_get_sticky_channel(ctx.guild.id)
+        target_id = await database.async_get_sticky_slot_channel(ctx.guild.id, slot)
+        if target_id is None:
+            target_id = await database.async_get_sticky_channel(ctx.guild.id)
         target = ctx.guild.get_channel(target_id) if target_id else ctx.channel
         if not isinstance(target, discord.TextChannel):
             await ctx.send(view=notice("The configured sticky channel is unavailable."), ephemeral=True)
@@ -120,11 +135,14 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        configured_id = await database.async_get_sticky_channel(message.guild.id)
-        if configured_id and message.channel.id != configured_id:
-            return
-        target = message.channel
+        default_channel_id = await database.async_get_sticky_channel(message.guild.id)
         for slot in range(1, 6):
+            configured_id = await database.async_get_sticky_slot_channel(message.guild.id, slot)
+            if configured_id is None:
+                configured_id = default_channel_id
+            if configured_id and message.channel.id != configured_id:
+                continue
+            target = message.channel
             sticky = await self._get_sticky(message.guild.id, target.id, slot)
             if not sticky:
                 continue
