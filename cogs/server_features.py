@@ -356,7 +356,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             await self._sync_member(member, config)
         await ctx.send(view=notice(f"{role.mention} is now linked to {member.mention}."), ephemeral=True)
 
-    @boosterrole.command(name="exclude", aliases=["remove", "del"], description="Unlink a member's personal booster role.")
+    @boosterrole.command(name="exclude", aliases=["unlink"], description="Unlink a member's personal booster role.")
     @has_mod_permission()
     @app_commands.describe(member="Member whose personal role should be unlinked")
     async def boosterrole_exclude(self, ctx: commands.Context, member: discord.Member):
