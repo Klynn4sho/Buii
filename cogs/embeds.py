@@ -249,6 +249,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         if not row:
             return
         fields = {"title": "title", "description": "description", "color": "color", "image": "image_url", "thumbnail": "thumbnail_url", "footer": "footer", "timestamp": "use_timestamp"}
+        updated = row
         for part in values.split("|"):
             if "=" not in part:
                 continue
@@ -257,8 +258,13 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             if field:
                 if field == "use_timestamp":
                     value = value.casefold() in {"true", "yes", "on", "1"}
-                await self.update_silent(ctx, row["name"], field, value)
-        await ctx.send(view=notice(f"Updated {row['name']}."), ephemeral=True)
+                updated = await self.update_silent(ctx, row["name"], field, value)
+        await ctx.send(
+            content="Embed updated.",
+            embed=self.make(updated),
+            allowed_mentions=discord.AllowedMentions.none(),
+            ephemeral=bool(ctx.interaction),
+        )
 
     async def update_silent(self, ctx, name, field, value):
         if field == "color":
@@ -267,7 +273,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             value = None if value.casefold() in {"off", "none"} else value
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
-        await database.async_update_custom_embed(ctx.guild.id, name, field, value)
+        return await database.async_update_custom_embed(ctx.guild.id, name, field, value)
 
 
     async def _app_allowed(self, interaction):
@@ -455,6 +461,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             "footer": "footer",
             "timestamp": "use_timestamp",
         }
+        updated = row
         for part in values.split("|"):
             if "=" not in part:
                 continue
@@ -463,8 +470,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             if field:
                 if field == "use_timestamp":
                     value = value.casefold() in {"true", "yes", "on", "1"}
-                await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        updated = await database.async_get_custom_embed(interaction.guild.id, name)
+                updated = await database.async_update_custom_embed(interaction.guild.id, name, field, value)
         await self._app_send(
             interaction,
             content="Embed updated.",
