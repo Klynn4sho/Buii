@@ -191,6 +191,15 @@ def _raw_init_db():
             );
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS custom_components (
+                guild_id BIGINT NOT NULL,
+                name TEXT NOT NULL,
+                definition TEXT NOT NULL DEFAULT '{}',
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, name)
+            );
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS custom_embeds (
                 guild_id BIGINT NOT NULL,
                 name TEXT NOT NULL,
@@ -709,6 +718,66 @@ def _raw_set_sticky_slot_channel(guild_id, slot, channel_id):
 
 async def async_set_sticky_slot_channel(guild_id, slot, channel_id):
     await asyncio.to_thread(_raw_set_sticky_slot_channel, guild_id, slot, channel_id)
+
+
+
+def _raw_upsert_custom_component(guild_id, name, definition):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO custom_components (guild_id, name, definition, updated_at)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (guild_id, name) DO UPDATE SET
+                definition = EXCLUDED.definition,
+                updated_at = NOW()
+        """, (guild_id, name, definition))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_upsert_custom_component(guild_id, name, definition):
+    await asyncio.to_thread(_raw_upsert_custom_component, guild_id, name, definition)
+
+
+def _raw_list_custom_components(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT * FROM custom_components
+            WHERE guild_id = %s ORDER BY name
+        """, (guild_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def async_list_custom_components(guild_id):
+    return await asyncio.to_thread(_raw_list_custom_components, guild_id)
+
+
+def _raw_get_custom_component(guild_id, name):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT * FROM custom_components
+            WHERE guild_id = %s AND name = %s
+        """, (guild_id, name))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_custom_component(guild_id, name):
+    return await asyncio.to_thread(_raw_get_custom_component, guild_id, name)
 
 
 
