@@ -20,11 +20,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         self.bot = bot
         self._sticky_cache = {}
 
-    async def _get_sticky(self, guild_id, channel_id):
-        key = (guild_id, channel_id)
+    async def _get_sticky(self, guild_id, channel_id, slot):
+        key = (guild_id, channel_id, slot)
         if key not in self._sticky_cache:
-            self._sticky_cache[key] = await database.async_get_sticky_message(
-                guild_id, channel_id
+            self._sticky_cache[key] = await database.async_get_sticky_slot(
+                guild_id, channel_id, slot
             )
         return self._sticky_cache[key]
 
@@ -38,17 +38,18 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             logger.debug("Could not remove previous sticky message", exc_info=True)
 
-    async def _post_sticky(self, channel, sticky):
+    async def _post_sticky(self, channel, slot, sticky):
         sent = await channel.send(
             view=SimpleLayout(sticky["content"]),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        await database.async_set_sticky_message(
-            channel.guild.id, channel.id, sticky["content"], sent.id
+        await database.async_set_sticky_slot(
+            channel.guild.id, channel.id, slot, sticky["content"], sent.id
         )
-        self._sticky_cache[(channel.guild.id, channel.id)] = {
+        self._sticky_cache[(channel.guild.id, channel.id, slot)] = {
             "guild_id": channel.guild.id,
             "channel_id": channel.id,
+            "slot": slot,
             "content": sticky["content"],
             "message_id": sent.id,
             "enabled": True,
@@ -57,47 +58,84 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     @commands.hybrid_command(
         name="stickmessage",
         aliases=["sm"],
-        description="Set or replace the sticky message in the current channel. Run it again with new text to change it; use off to disable it.",
+        description="Set or replace one of five sticky messages. Use channel to choose the target channel and off to disable a slot.",
     )
     @has_mod_permission()
-    @app_commands.describe(message="Message to keep at the bottom of this channel, or off to disable it")
+    @app_commands.describe(message="Use: <text>, 1 <text> through 5 <text>, channel #channel, or off")
     async def stickmessage(self, ctx: commands.Context, *, message: str):
-        if not ctx.guild or not ctx.channel:
+        if not ctx.guild:
             await ctx.send(view=notice("This command can only be used in a server."), ephemeral=True)
             return
         text = message.strip()
-        if text.casefold() == "off":
-            sticky = await self._get_sticky(ctx.guild.id, ctx.channel.id)
-            if sticky:
-                await self._delete_sticky_message(ctx.channel, sticky)
-                await database.async_clear_sticky_message(ctx.guild.id, ctx.channel.id)
-            self._sticky_cache.pop((ctx.guild.id, ctx.channel.id), None)
-            await ctx.send(view=notice("Sticky message disabled in this channel."), ephemeral=True)
-            return
         if not text:
-            await ctx.send(view=notice("The sticky message cannot be empty."), ephemeral=True)
+            await ctx.send(view=notice("Use sm <message>, sm 2 <message>, sm channel #channel, or sm off."), ephemeral=True)
+            return
+
+        if text.casefold().startswith("channel "):
+            value = text.split(None, 1)[1].strip()
+            match = re.fullmatch(r"<#(\\d+)>", value)
+            channel = ctx.guild.get_channel(int(match.group(1))) if match else None
+            if channel is None:
+                channel = discord.utils.find(
+                    lambda item: item.name.casefold() == value.lstrip("#").casefold(),
+                    ctx.guild.text_channels,
+                )
+            if not isinstance(channel, discord.TextChannel):
+                await ctx.send(view=notice("Choose a text channel mention, such as sm channel #music."), ephemeral=True)
+                return
+            await database.async_set_sticky_channel(ctx.guild.id, channel.id)
+            await ctx.send(view=notice(f"Sticky messages will now target {channel.mention}."), ephemeral=True)
+            return
+
+        slot = 1
+        parts = text.split(None, 1)
+        if parts[0].isdigit() and 1 <= int(parts[0]) <= 5:
+            slot = int(parts[0])
+            text = parts[1].strip() if len(parts) > 1 else ""
+        target_id = await database.async_get_sticky_channel(ctx.guild.id)
+        target = ctx.guild.get_channel(target_id) if target_id else ctx.channel
+        if not isinstance(target, discord.TextChannel):
+            await ctx.send(view=notice("The configured sticky channel is unavailable."), ephemeral=True)
+            return
+
+        if text.casefold() == "off":
+            sticky = await self._get_sticky(ctx.guild.id, target.id, slot)
+            if sticky:
+                await self._delete_sticky_message(target, sticky)
+                await database.async_clear_sticky_slot(ctx.guild.id, target.id, slot)
+            self._sticky_cache.pop((ctx.guild.id, target.id, slot), None)
+            await ctx.send(view=notice(f"Sticky message {slot} disabled in {target.mention}."), ephemeral=True)
             return
         if len(text) > 4000:
             await ctx.send(view=notice("Sticky messages are limited to 4000 characters."), ephemeral=True)
             return
-        previous = await self._get_sticky(ctx.guild.id, ctx.channel.id)
+
+        previous = await self._get_sticky(ctx.guild.id, target.id, slot)
         if previous:
-            await self._delete_sticky_message(ctx.channel, previous)
-        await self._post_sticky(ctx.channel, {"content": text})
-        await ctx.send(view=notice("Sticky message set. It will be reposted after new messages."), ephemeral=True)
+            await self._delete_sticky_message(target, previous)
+        await self._post_sticky(target, slot, {"content": text})
+        await ctx.send(view=notice(f"Sticky message {slot} set in {target.mention}."), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        sticky = await self._get_sticky(message.guild.id, message.channel.id)
-        if not sticky:
+        configured_id = await database.async_get_sticky_channel(message.guild.id)
+        if configured_id and message.channel.id != configured_id:
             return
-        try:
-            await self._delete_sticky_message(message.channel, sticky)
-            await self._post_sticky(message.channel, sticky)
-        except (discord.Forbidden, discord.HTTPException):
-            logger.warning("Sticky repost failed in guild=%s channel=%s", message.guild.id, message.channel.id)
+        target = message.channel
+        for slot in range(1, 6):
+            sticky = await self._get_sticky(message.guild.id, target.id, slot)
+            if not sticky:
+                continue
+            try:
+                await self._delete_sticky_message(target, sticky)
+                await self._post_sticky(target, slot, sticky)
+            except (discord.Forbidden, discord.HTTPException):
+                logger.warning(
+                    "Sticky repost failed in guild=%s channel=%s slot=%s",
+                    message.guild.id, target.id, slot,
+                )
 
     @staticmethod
     def _role(guild: discord.Guild, role_id):
@@ -210,30 +248,27 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             f"Configured 1-boost roles above {one_base.mention} and 2+ boost roles above {two_base.mention}."
         ), ephemeral=True)
 
-    @boosterrole.command(name="create", description="Create and link a personal booster role for a member.")
+    @boosterrole.command(name="create", description="Create and link your personal booster role.")
     @has_mod_permission()
-    @app_commands.describe(member="Member who will receive the personal role", name="Optional role name")
-    async def boosterrole_create(
-        self, ctx: commands.Context, member: discord.Member, *, name: str = None
-    ):
-        if not ctx.guild:
+    @app_commands.describe(name="Optional custom role name")
+    async def boosterrole_create(self, ctx: commands.Context, *, name: str = None):
+        if not ctx.guild or not isinstance(ctx.author, discord.Member):
             return
+        member = ctx.author
         existing = await database.async_get_booster_role_assignment(ctx.guild.id, member.id)
         if existing and self._role(ctx.guild, existing.get("role_id")):
-            await ctx.send(view=notice(f"{member.mention} already has a linked booster role."), ephemeral=True)
+            await ctx.send(view=notice("You already have a linked booster role."), ephemeral=True)
             return
         role_name = (name or f"{member.display_name} Booster").strip()
-        if not role_name:
-            role_name = f"{member.display_name} Booster"
         role = await ctx.guild.create_role(
-            name=role_name[:100],
+            name=(role_name or f"{member.display_name} Booster")[:100],
             reason=f"Personal booster role for {member}",
         )
         await database.async_set_booster_role_assignment(ctx.guild.id, member.id, role.id)
         config = await database.async_get_booster_role_config(ctx.guild.id)
         if member.premium_since and config:
             await self._sync_member(member, config)
-        await ctx.send(view=notice(f"Created and linked {role.mention} for {member.mention}."), ephemeral=True)
+        await ctx.send(view=notice(f"Created and linked {role.mention} for you."), ephemeral=True)
 
     @boosterrole.command(name="include", description="Link a member's existing personal role to their booster status.")
     @has_mod_permission()
