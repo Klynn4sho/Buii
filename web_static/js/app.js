@@ -730,12 +730,60 @@ async function deleteStudioEmbed() {
 
 function renderStudioComponent() {
   const output = document.getElementById("studioComponentPreview");
+  const visual = document.getElementById("studioComponentVisualPreview");
   try {
     const value = JSON.parse(document.getElementById("studioComponentDefinition").value || "{}");
     output.textContent = JSON.stringify(value, null, 2);
+    if (visual) {
+      visual.replaceChildren();
+      for (const item of Array.isArray(value.items) ? value.items : []) {
+        const type = String(item.type || "text").toLowerCase();
+        if (type === "separator") {
+          visual.appendChild(document.createElement("hr"));
+        } else if (type === "button") {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = item.label || "Button";
+          button.disabled = true;
+          visual.appendChild(button);
+        } else if (type === "section") {
+          const section = document.createElement("div");
+          section.className = "component-preview-section";
+          section.textContent = item.content || item.text || "Section";
+          visual.appendChild(section);
+        } else if (type === "container") {
+          const container = document.createElement("div");
+          container.className = "component-preview-container";
+          container.textContent = item.content || item.text || "Container";
+          visual.appendChild(container);
+        } else {
+          const text = document.createElement("p");
+          text.textContent = item.content || item.text || "Text";
+          visual.appendChild(text);
+        }
+      }
+    }
   } catch (e) {
     output.textContent = "Invalid JSON: " + e.message;
+    if (visual) visual.textContent = "Fix the JSON to see a preview.";
   }
+}
+
+function addStudioComponent(type) {
+  const input = document.getElementById("studioComponentDefinition");
+  let value;
+  try { value = JSON.parse(input.value || "{}"); } catch { value = {}; }
+  if (!Array.isArray(value.items)) value.items = [];
+  const defaults = {
+    text: {type: "text", content: "New text"},
+    separator: {type: "separator"},
+    button: {type: "button", label: "Button", style: "link", url: "https://example.com"},
+    section: {type: "section", content: "Section content"},
+    container: {type: "container", content: "Container content"},
+  };
+  value.items.push({...defaults[type]});
+  input.value = JSON.stringify(value, null, 2);
+  renderStudioComponent();
 }
 
 async function saveStudioComponent() {
@@ -966,6 +1014,7 @@ document.getElementById("studioEmbedSelect")?.addEventListener("change", event =
 document.getElementById("studioEmbedSave")?.addEventListener("click", saveStudioEmbed);
 document.getElementById("studioEmbedDelete")?.addEventListener("click", deleteStudioEmbed);
 document.getElementById("studioComponentDefinition")?.addEventListener("input", renderStudioComponent);
+document.querySelectorAll("[data-component-add]").forEach(button => button.addEventListener("click", () => addStudioComponent(button.dataset.componentAdd)));
 document.getElementById("studioComponentSave")?.addEventListener("click", saveStudioComponent);
 document.querySelectorAll("[data-editor-mode]").forEach(button => {
   button.addEventListener("click", () => {
