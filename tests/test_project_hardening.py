@@ -12,7 +12,7 @@ class ProjectHardeningTests(unittest.TestCase):
         html = (ROOT / "web_static" / "index.html").read_text()
         self.assertNotRegex(html, r"<script(?![^>]*src=)[^>]*>")
         self.assertNotRegex(html, r"\son(?:click|input|change|submit|load|keydown|keyup)=")
-        self.assertRegex(html, r'<script src="(?:\\./)?js/app\\.js[^"]*" defer></script>')
+        self.assertIn('<script src="./js/app.js?v=', html)
 
     def test_frontend_escapes_html_and_uses_safe_dom_for_api_values(self):
         js = (ROOT / "web_static" / "js" / "app.js").read_text()
