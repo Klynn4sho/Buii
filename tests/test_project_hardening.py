@@ -206,6 +206,12 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertGreaterEqual(embeds.count('embed=self.make(updated)'), 3)
         self.assertIn('content="Embed updated."', embeds)
 
+    def test_embed_names_are_normalized_and_previews_have_safe_fallbacks(self):
+        embeds = (ROOT / "cogs" / "embeds.py").read_text()
+        self.assertIn('name = (name or "").strip()', embeds)
+        self.assertIn('description=description or " "', embeds)
+        self.assertIn('if name else None', embeds)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
