@@ -199,6 +199,13 @@ class ProjectHardeningTests(unittest.TestCase):
         names = re.findall(r'\{"name": "([^"]+)"', manifest)
         self.assertEqual(len(names), len(set(names)))
 
+    def test_embed_autocomplete_is_bounded_and_edits_return_previews(self):
+        embeds = (ROOT / "cogs" / "embeds.py").read_text()
+        self.assertIn("asyncio.wait_for(", embeds)
+        self.assertIn('timeout=1.5', embeds)
+        self.assertGreaterEqual(embeds.count('embed=self.make(updated)'), 3)
+        self.assertIn('content="Embed updated."', embeds)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
