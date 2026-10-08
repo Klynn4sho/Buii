@@ -151,6 +151,40 @@ def _raw_init_db():
             CREATE INDEX IF NOT EXISTS member_snapshots_guild_status_idx
             ON member_snapshots (guild_id, is_member);
         ''')
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sticky_messages (
+                guild_id BIGINT NOT NULL,
+                channel_id BIGINT NOT NULL,
+                content TEXT NOT NULL,
+                message_id BIGINT,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, channel_id)
+            );
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS booster_role_config (
+                guild_id BIGINT PRIMARY KEY,
+                one_role_id BIGINT,
+                two_role_id BIGINT,
+                one_anchor_role_id BIGINT,
+                two_anchor_role_id BIGINT,
+                one_color TEXT,
+                two_color TEXT,
+                one_icon TEXT,
+                two_icon TEXT,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS booster_counts (
+                guild_id BIGINT NOT NULL,
+                user_id BIGINT NOT NULL,
+                boost_count INTEGER NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, user_id)
+            );
+        """)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS config (
                 guild_id TEXT PRIMARY KEY,
@@ -242,6 +276,203 @@ def _raw_init_music_db():
         cursor.close()
     finally:
         release_db_conn(conn)
+
+
+def _raw_get_sticky_message(guild_id, channel_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT guild_id, channel_id, content, message_id, enabled
+            FROM sticky_messages
+            WHERE guild_id = %s AND channel_id = %s AND enabled = TRUE
+        """, (guild_id, channel_id))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_sticky_message(guild_id, channel_id):
+    return await asyncio.to_thread(_raw_get_sticky_message, guild_id, channel_id)
+
+
+def _raw_set_sticky_message(guild_id, channel_id, content, message_id=None):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO sticky_messages (guild_id, channel_id, content, message_id, enabled, updated_at)
+            VALUES (%s, %s, %s, %s, TRUE, NOW())
+            ON CONFLICT (guild_id, channel_id) DO UPDATE SET
+                content = EXCLUDED.content,
+                message_id = EXCLUDED.message_id,
+                enabled = TRUE,
+                updated_at = NOW()
+        """, (guild_id, channel_id, content, message_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_sticky_message(guild_id, channel_id, content, message_id=None):
+    await asyncio.to_thread(
+        _raw_set_sticky_message, guild_id, channel_id, content, message_id
+    )
+
+
+def _raw_clear_sticky_message(guild_id, channel_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            DELETE FROM sticky_messages
+            WHERE guild_id = %s AND channel_id = %s
+        """, (guild_id, channel_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_clear_sticky_message(guild_id, channel_id):
+    await asyncio.to_thread(_raw_clear_sticky_message, guild_id, channel_id)
+
+
+def _raw_get_booster_role_config(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT *
+            FROM booster_role_config
+            WHERE guild_id = %s
+        """, (guild_id,))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_booster_role_config(guild_id):
+    return await asyncio.to_thread(_raw_get_booster_role_config, guild_id)
+
+
+def _raw_set_booster_role_config(
+    guild_id, one_role_id=None, two_role_id=None,
+    one_anchor_role_id=None, two_anchor_role_id=None,
+    one_color=None, two_color=None, one_icon=None, two_icon=None,
+):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO booster_role_config (
+                guild_id, one_role_id, two_role_id,
+                one_anchor_role_id, two_anchor_role_id,
+                one_color, two_color, one_icon, two_icon, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (guild_id) DO UPDATE SET
+                one_role_id = EXCLUDED.one_role_id,
+                two_role_id = EXCLUDED.two_role_id,
+                one_anchor_role_id = EXCLUDED.one_anchor_role_id,
+                two_anchor_role_id = EXCLUDED.two_anchor_role_id,
+                one_color = EXCLUDED.one_color,
+                two_color = EXCLUDED.two_color,
+                one_icon = EXCLUDED.one_icon,
+                two_icon = EXCLUDED.two_icon,
+                updated_at = NOW()
+        """, (
+            guild_id, one_role_id, two_role_id,
+            one_anchor_role_id, two_anchor_role_id,
+            one_color, two_color, one_icon, two_icon,
+        ))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_booster_role_config(
+    guild_id, one_role_id=None, two_role_id=None,
+    one_anchor_role_id=None, two_anchor_role_id=None,
+    one_color=None, two_color=None, one_icon=None, two_icon=None,
+):
+    await asyncio.to_thread(
+        _raw_set_booster_role_config,
+        guild_id, one_role_id, two_role_id,
+        one_anchor_role_id, two_anchor_role_id,
+        one_color, two_color, one_icon, two_icon,
+    )
+
+
+def _raw_get_booster_count(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT boost_count
+            FROM booster_counts
+            WHERE guild_id = %s AND user_id = %s
+        """, (guild_id, user_id))
+        row = cursor.fetchone()
+        cursor.close()
+        return int(row[0]) if row else 0
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_booster_count(guild_id, user_id):
+    return await asyncio.to_thread(_raw_get_booster_count, guild_id, user_id)
+
+
+def _raw_increment_booster_count(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO booster_counts (guild_id, user_id, boost_count, updated_at)
+            VALUES (%s, %s, 1, NOW())
+            ON CONFLICT (guild_id, user_id) DO UPDATE SET
+                boost_count = booster_counts.boost_count + 1,
+                updated_at = NOW()
+            RETURNING boost_count
+        """, (guild_id, user_id))
+        row = cursor.fetchone()
+        conn.commit()
+        cursor.close()
+        return int(row[0]) if row else 1
+    finally:
+        release_db_conn(conn)
+
+
+async def async_increment_booster_count(guild_id, user_id):
+    return await asyncio.to_thread(_raw_increment_booster_count, guild_id, user_id)
+
+
+def _raw_set_booster_count(guild_id, user_id, boost_count):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO booster_counts (guild_id, user_id, boost_count, updated_at)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (guild_id, user_id) DO UPDATE SET
+                boost_count = EXCLUDED.boost_count,
+                updated_at = NOW()
+        """, (guild_id, user_id, max(0, int(boost_count))))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_booster_count(guild_id, user_id, boost_count):
+    await asyncio.to_thread(_raw_set_booster_count, guild_id, user_id, boost_count)
 
 
 async def init_music_db():
