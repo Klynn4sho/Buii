@@ -1,6 +1,7 @@
 """Reusable named embeds."""
 import re
 import discord
+from discord import app_commands
 from discord.ext import commands
 from core import database
 from core.checks import has_mod_permission
@@ -8,6 +9,17 @@ from core.components import SimpleLayout, notice
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 URL_RE = re.compile(r"^https?://", re.I)
+
+
+async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
+    if not interaction.guild:
+        return []
+    rows = await database.async_list_custom_embeds(interaction.guild.id)
+    query = (current or "").casefold()
+    return [
+        app_commands.Choice(name=row["name"], value=row["name"])
+        for row in rows if not query or query in row["name"].casefold()
+    ][:25]
 
 
 class EmbedsCog(commands.Cog, name="EmbedsCog"):
@@ -73,6 +85,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await ctx.send(view=SimpleLayout("## EMBEDS\n" + ("\n".join("- " + r["name"] for r in rows) if rows else "No embeds created.")), ephemeral=bool(ctx.interaction))
 
     @embed.command(name="show", description="Preview a reusable embed.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def show(self, ctx, name: str):
         row = await self.get_row(ctx, name)
@@ -80,6 +93,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             await ctx.send(embed=self.make(row), allowed_mentions=discord.AllowedMentions.none())
 
     @embed.command(name="delete", description="Delete a reusable embed.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def delete(self, ctx, name: str):
         name = self.name_ok(name)
@@ -118,21 +132,25 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await ctx.send(view=notice(f"Updated {row['name']} {field.replace('_url', '')}."), ephemeral=True)
 
     @edit.command(name="title", description="Edit the embed title.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def title(self, ctx, name: str, *, value: str = "off"):
         await self.update(ctx, name, "title", value)
 
     @edit.command(name="description", description="Edit the embed description.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def description(self, ctx, name: str, *, value: str = "off"):
         await self.update(ctx, name, "description", value)
 
     @edit.command(name="color", description="Edit the embed color.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def color(self, ctx, name: str, value: str):
         await self.update(ctx, name, "color", value)
 
     @edit.command(name="image", description="Edit the main image.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def image(self, ctx, name: str, value: str = "off", attachment: discord.Attachment = None):
         if attachment:
@@ -140,6 +158,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await self.update(ctx, name, "image_url", value)
 
     @edit.command(name="thumbnail", description="Edit the thumbnail.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def thumbnail(self, ctx, name, value: str = "off", attachment: discord.Attachment = None):
         if attachment:
@@ -147,21 +166,25 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await self.update(ctx, name, "thumbnail_url", value)
 
     @edit.command(name="footer", description="Edit footer text.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def footer(self, ctx, name: str, *, value: str = "off"):
         await self.update(ctx, name, "footer", value)
 
     @edit.command(name="author", description="Edit author text.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def author(self, ctx, name: str, *, value: str = "off"):
         await self.update(ctx, name, "author_name", value)
 
     @edit.command(name="timestamp", description="Enable or disable the timestamp.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def timestamp(self, ctx, name: str, enabled: bool):
         await self.update(ctx, name, "use_timestamp", enabled)
 
     @edit.command(name="all", description="Edit properties with key=value pairs separated by |.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     @has_mod_permission()
     async def all_properties(self, ctx, name: str, *, values: str):
         row = await self.get_row(ctx, name)
