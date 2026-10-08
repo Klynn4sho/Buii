@@ -199,7 +199,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         if guild_cache is not None:
             guild_cache.pop(invite.code, None)
 
-    @commands.Cog.listener()
     def _message_text(self, value, member):
         return (value or "").replace("{user}", member.display_name).replace(
             "{user.mention}", member.mention
