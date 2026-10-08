@@ -201,8 +201,8 @@ class ProjectHardeningTests(unittest.TestCase):
 
     def test_embed_autocomplete_is_bounded_and_edits_return_previews(self):
         embeds = (ROOT / "cogs" / "embeds.py").read_text()
-        self.assertIn("asyncio.wait_for(", embeds)
-        self.assertIn('timeout=1.5', embeds)
+        self.assertIn("asyncio.create_task(_refresh_embed_name_cache(guild_id))", embeds)
+        self.assertIn("on_ready", embeds)
         self.assertGreaterEqual(embeds.count('embed=self.make(updated)'), 3)
         self.assertIn('content="Embed updated."', embeds)
 
