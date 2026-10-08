@@ -60,25 +60,39 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     )
 
     def name_ok(self, name):
-        return name if NAME_RE.fullmatch((name or "").strip()) else None
+        name = (name or "").strip()
+        return name if NAME_RE.fullmatch(name) else None
 
     def make(self, row):
-        value = row.get("color") or "5865f2"
+        """Build a Discord embed from a saved row without dropping the preview."""
+        raw_color = str(row.get("color") or "5865f2").strip().lstrip("#")
+        try:
+            color = discord.Color(int(raw_color, 16))
+        except (TypeError, ValueError):
+            color = discord.Color(0x5865F2)
+
+        description = (row.get("description") or "").replace("{newline}", "\n")
         embed = discord.Embed(
             title=row.get("title") or None,
-            description=(row.get("description") or "").replace("{newline}", "\n") or None,
+            description=description or " ",
             url=row.get("url") or None,
-            color=discord.Color(int(value.lstrip("#"), 16)),
+            color=color,
             timestamp=discord.utils.utcnow() if row.get("use_timestamp") else None,
         )
         if row.get("image_url"):
-            embed.set_image(url=row["image_url"])
+            embed.set_image(url=str(row["image_url"]))
         if row.get("thumbnail_url"):
-            embed.set_thumbnail(url=row["thumbnail_url"])
+            embed.set_thumbnail(url=str(row["thumbnail_url"]))
         if row.get("footer"):
-            embed.set_footer(text=row["footer"], icon_url=row.get("footer_icon_url")) if row.get("footer_icon_url") else embed.set_footer(text=row["footer"])
+            footer = {"text": str(row["footer"])}
+            if row.get("footer_icon_url"):
+                footer["icon_url"] = str(row["footer_icon_url"])
+            embed.set_footer(**footer)
         if row.get("author_name"):
-            embed.set_author(name=row["author_name"], icon_url=row.get("author_icon_url")) if row.get("author_icon_url") else embed.set_author(name=row["author_name"])
+            author = {"name": str(row["author_name"])}
+            if row.get("author_icon_url"):
+                author["icon_url"] = str(row["author_icon_url"])
+            embed.set_author(**author)
         return embed
 
     async def get_row(self, ctx, name):
@@ -276,7 +290,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_update(self, interaction, name: str, field: str, value):
         if not await self._app_begin(interaction):
             return
-        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        name = self.name_ok(name)
+        row = await database.async_get_custom_embed(interaction.guild.id, name) if name else None
         if not row:
             await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
@@ -353,7 +368,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_show(self, interaction: discord.Interaction, name: str):
         if not await self._app_begin(interaction, ephemeral=False):
             return
-        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        name = self.name_ok(name)
+        row = await database.async_get_custom_embed(interaction.guild.id, name) if name else None
         if not row:
             await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
@@ -421,7 +437,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_edit_all(self, interaction: discord.Interaction, name: str, values: str):
         if not await self._app_begin(interaction):
             return
-        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        name = self.name_ok(name)
+        row = await database.async_get_custom_embed(interaction.guild.id, name) if name else None
         if not row:
             await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
