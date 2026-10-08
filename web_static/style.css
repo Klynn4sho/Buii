@@ -3607,7 +3607,7 @@ select[hidden] {
     margin-top: 18px;
     padding: 20px;
     border: 1px solid #4f545c;
-    border-left: 4px solid #5865f2;
+    border-left: 4px solid var(--accent);
     border-radius: 8px;
     background: #2b2d31;
     color: #f2f3f5;
@@ -3786,16 +3786,20 @@ select[hidden] {
     font-size: 12px;
 }
 #page-editors .component-add {
-    border: 1px solid var(--line);
+    appearance: none;
+    border: 1px solid var(--line) !important;
     border-radius: 5px;
     padding: 7px 10px;
-    background: var(--surface2);
-    color: var(--text);
+    background: var(--surface2) !important;
+    color: var(--text) !important;
     cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
 }
 #page-editors .component-add:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--accent) !important;
+    color: var(--accent) !important;
 }
 #page-editors .component-live-preview {
     display: grid;
@@ -3834,4 +3838,13 @@ select[hidden] {
 }
 #page-editors .component-preview-container {
     border-left: 3px solid var(--accent);
+}
+
+
+#page-editors .editor-switch.active {
+    background: var(--accent) !important;
+    color: var(--ink) !important;
+}
+#page-editors .studio-discord-preview {
+    border-left-color: var(--accent) !important;
 }
