@@ -202,6 +202,29 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             return False
         content = self._message_text(config.get("content"), member)
         mode = (config.get("mode") or "text").casefold()
+        if mode == "embed" and content.startswith("{embed:") and content.endswith("}"):
+            embed_name = content[7:-1].strip()
+            custom = await database.async_get_custom_embed(member.guild.id, embed_name)
+            if custom:
+                def replace(value):
+                    return self._message_text(value, member) if value else value
+                embed = discord.Embed(
+                    title=replace(custom.get("title")),
+                    description=replace(custom.get("description")).replace("{newline}", "\n") if custom.get("description") else None,
+                    url=custom.get("url") or None,
+                    color=discord.Color(int((custom.get("color") or "5865f2").lstrip("#"))),
+                    timestamp=discord.utils.utcnow() if custom.get("use_timestamp") else None,
+                )
+                if custom.get("image_url"):
+                    embed.set_image(url=replace(custom["image_url"]))
+                if custom.get("thumbnail_url"):
+                    embed.set_thumbnail(url=replace(custom["thumbnail_url"]))
+                if custom.get("footer"):
+                    embed.set_footer(text=replace(custom["footer"]), icon_url=custom.get("footer_icon_url") or discord.utils.MISSING)
+                if custom.get("author_name"):
+                    embed.set_author(name=replace(custom["author_name"]), icon_url=custom.get("author_icon_url") or discord.utils.MISSING)
+                await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=True))
+                return True
         if mode == "embed":
             embed = discord.Embed(
                 title=self._message_text(config.get("title"), member) or None,
