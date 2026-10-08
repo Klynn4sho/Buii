@@ -251,9 +251,31 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             await database.async_clear_server_message(ctx.guild.id, event)
             await ctx.send(view=notice(f"{event.title()} message disabled."), ephemeral=bool(ctx.interaction))
             return
+        if mode == "channel":
+            channel = channel or ctx.channel
+            if not isinstance(channel, discord.TextChannel):
+                await ctx.send(view=notice("Choose a text channel."), ephemeral=True)
+                return
+            existing = await database.async_get_server_message(ctx.guild.id, event)
+            if existing:
+                await database.async_set_server_message(
+                    ctx.guild.id, event, channel.id, existing["mode"],
+                    existing.get("content"), existing.get("title"),
+                    existing.get("color"), existing.get("footer"),
+                    existing.get("components"),
+                )
+            else:
+                await database.async_set_server_message(
+                    ctx.guild.id, event, channel.id, "text",
+                    "{user.mention} joined {server}." if event == "welcome"
+                    else "{user} left {server}.",
+                    None, "5865f2", None, None,
+                )
+            await ctx.send(view=notice(f"{event.title()} channel set to {channel.mention}."), ephemeral=True)
+            return
         if mode not in {"text", "embed", "component"} or channel is None:
             await ctx.send(view=notice(
-                f"Use {event} text|embed|component #channel content, or {event} off."
+                f"Use {event} channel #channel, {event} text|embed|component #channel content, or {event} off."
             ), ephemeral=bool(ctx.interaction))
             return
         parts = [part.strip() for part in payload.split("|")]
@@ -403,12 +425,12 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
-    @commands.hybrid_command(name="welcome", description="Configure the server welcome message as text, embed, or component.")
+    @commands.hybrid_command(name="welcome", description="Configure a welcome message or set its channel.")
     @has_mod_permission()
     async def welcome(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
         await self._configure_server_message(ctx, "welcome", mode, channel, payload)
 
-    @commands.hybrid_command(name="leave", aliases=["goodbye"], description="Configure the server leave message as text, embed, or component.")
+    @commands.hybrid_command(name="leave", aliases=["goodbye"], description="Configure a leave message or set its channel.")
     @has_mod_permission()
     async def leave(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
         await self._configure_server_message(ctx, "leave", mode, channel, payload)
