@@ -851,7 +851,7 @@ def _raw_update_custom_embed(guild_id, name, field, value):
         raise ValueError("Unsupported embed field.")
     conn = get_db_conn()
     try:
-        cursor = conn.cursor()
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
         cursor.execute(
             "UPDATE custom_embeds SET " + field + " = %s, updated_at = NOW() "
             "WHERE guild_id = %s AND name = %s "
