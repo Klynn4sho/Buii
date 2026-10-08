@@ -73,7 +73,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
 
         if text.casefold().startswith("channel "):
             value = text.split(None, 1)[1].strip()
-            match = re.fullmatch(r"<#(\\d+)>", value)
+            match = re.fullmatch(r"<#(\d+)>", value)
             channel = ctx.guild.get_channel(int(match.group(1))) if match else None
             if channel is None:
                 channel = discord.utils.find(
