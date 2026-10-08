@@ -265,8 +265,11 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             welcome_channel = discord.utils.get(guild.text_channels, name="welcome")
 
         configured_message = await database.async_get_server_message(guild.id, "welcome")
-        if configured_message and await self._send_configured_message(configured_message, member, "welcome"):
-            return
+        if configured_message:
+            try:
+                await self._send_configured_message(configured_message, member, "welcome")
+            except discord.HTTPException:
+                logger.exception("Configured welcome message failed")
 
         if not welcome_channel:
             return
