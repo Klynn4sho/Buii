@@ -26,6 +26,13 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     def __init__(self, bot):
         self.bot = bot
 
+    slash_embed = app_commands.Group(name="embed", description="Create and manage reusable embeds.")
+    slash_edit = app_commands.Group(
+        name="edit",
+        description="Edit a reusable embed.",
+        parent=slash_embed,
+    )
+
     def name_ok(self, name):
         return name if NAME_RE.fullmatch((name or "").strip()) else None
 
@@ -247,7 +254,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await database.async_update_custom_embed(interaction.guild.id, name, field, value)
         await interaction.response.send_message("Embed updated.", ephemeral=True)
 
-    async def _app_create(self, interaction, name: str):
+    @slash_embed.command(name="create", description="Create a reusable named embed.")
+    async def _app_create(self, interaction: discord.Interaction, name: str):
         if not await self._app_allowed(interaction):
             return
         name = self.name_ok(name)
@@ -262,6 +270,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             return
         await interaction.response.send_message("Embed created.", ephemeral=True)
 
+    @slash_embed.command(name="list", description="List reusable embeds.")
     async def _app_list(self, interaction: discord.Interaction):
         if not await self._app_allowed(interaction):
             return
@@ -271,7 +280,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             ephemeral=True,
         )
 
-    async def _app_show(self, interaction, name: str):
+    @slash_embed.command(name="show", description="Preview a reusable embed.")
+    async def _app_show(self, interaction: discord.Interaction, name: str):
         if not await self._app_allowed(interaction):
             return
         row = await database.async_get_custom_embed(interaction.guild.id, name)
@@ -280,7 +290,8 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             return
         await interaction.response.send_message(embed=self.make(row), allowed_mentions=discord.AllowedMentions.none())
 
-    async def _app_delete(self, interaction, name: str):
+    @slash_embed.command(name="delete", description="Delete a reusable embed.")
+    async def _app_delete(self, interaction: discord.Interaction, name: str):
         if not await self._app_allowed(interaction):
             return
         if not await database.async_delete_custom_embed(interaction.guild.id, name):
@@ -291,30 +302,39 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_edit_simple(self, interaction, name: str, value: str, field: str):
         await self._app_update(interaction, name, field, value)
 
+    @slash_edit.command(name="title", description="Edit title.")
     async def _app_edit_title(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "title")
 
+    @slash_edit.command(name="description", description="Edit description.")
     async def _app_edit_description(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "description")
 
+    @slash_edit.command(name="color", description="Edit color.")
     async def _app_edit_color(self, interaction: discord.Interaction, name: str, value: str):
         await self._app_edit_simple(interaction, name, value, "color")
 
+    @slash_edit.command(name="image", description="Edit image URL.")
     async def _app_edit_image(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "image_url")
 
+    @slash_edit.command(name="thumbnail", description="Edit thumbnail URL.")
     async def _app_edit_thumbnail(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "thumbnail_url")
 
+    @slash_edit.command(name="footer", description="Edit footer.")
     async def _app_edit_footer(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "footer")
 
+    @slash_edit.command(name="author", description="Edit author.")
     async def _app_edit_author(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "author_name")
 
+    @slash_edit.command(name="timestamp", description="Toggle timestamp.")
     async def _app_edit_timestamp(self, interaction: discord.Interaction, name: str, enabled: bool):
         await self._app_update(interaction, name, "use_timestamp", enabled)
 
+    @slash_edit.command(name="all", description="Edit using key=value pairs separated by |.")
     async def _app_edit_all(self, interaction: discord.Interaction, name: str, values: str):
         if not await self._app_allowed(interaction):
             return
@@ -333,44 +353,6 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
                     value = value.casefold() in {"true", "yes", "on", "1"}
                 await database.async_update_custom_embed(interaction.guild.id, name, field, value)
         await interaction.response.send_message("Embed updated.", ephemeral=True)
-
-    async def cog_load(self):
-        self._slash_embed = app_commands.Group(name="embed", description="Create and manage reusable embeds.")
-        self._slash_edit = app_commands.Group(name="edit", description="Edit a reusable embed.")
-        self._slash_embed.add_command(self._slash_edit)
-        commands_to_add = [
-            app_commands.Command(name="create", description="Create a reusable named embed.", callback=self._app_create),
-            app_commands.Command(name="list", description="List reusable embeds.", callback=self._app_list),
-            app_commands.Command(name="show", description="Preview a reusable embed.", callback=self._app_show),
-            app_commands.Command(name="delete", description="Delete a reusable embed.", callback=self._app_delete),
-        ]
-        for command in commands_to_add:
-            self._slash_embed.add_command(command)
-        edit_specs = [
-            ("title", "Edit title.", self._app_edit_title),
-            ("description", "Edit description.", self._app_edit_description),
-            ("color", "Edit color.", self._app_edit_color),
-            ("image", "Edit image URL.", self._app_edit_image),
-            ("thumbnail", "Edit thumbnail URL.", self._app_edit_thumbnail),
-            ("footer", "Edit footer.", self._app_edit_footer),
-            ("author", "Edit author.", self._app_edit_author),
-            ("timestamp", "Toggle timestamp.", self._app_edit_timestamp),
-            ("all", "Edit using key=value pairs separated by |.", self._app_edit_all),
-        ]
-        for name, description, callback in edit_specs:
-            if name == "timestamp":
-                command = app_commands.Command(name=name, description=description, callback=callback)
-            else:
-                command = app_commands.Command(name=name, description=description, callback=callback)
-            self._slash_edit.add_command(command)
-        self.bot.tree.add_command(self._slash_embed)
-
-    def cog_unload(self):
-        try:
-            self.bot.tree.remove_command("embed")
-        except Exception:
-            pass
-
 
 async def setup(bot):
     await bot.add_cog(EmbedsCog(bot))
