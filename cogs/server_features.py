@@ -58,7 +58,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     @commands.hybrid_command(
         name="stickmessage",
         aliases=["sm"],
-        description="Set or replace one of five sticky messages. Use channel to choose the target channel and off to disable a slot.",
+        description="Manage one of five sticky messages; use channel #channel or off for a slot.",
     )
     @has_mod_permission()
     @app_commands.describe(message="Use: <text>, 1 <text> through 5 <text>, channel #channel, or off")
