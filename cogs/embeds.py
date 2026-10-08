@@ -226,78 +226,103 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         ):
             return True
         if not interaction.response.is_done():
-            await interaction.response.send_message("You need Manage Server to manage embeds.", ephemeral=True)
+            await interaction.response.send_message(
+                "You need Manage Server to manage embeds.",
+                ephemeral=True,
+            )
         return False
 
-    async def _app_update(self, interaction, name, field, value):
+    async def _app_begin(self, interaction, *, ephemeral=True):
         if not await self._app_allowed(interaction):
+            return False
+        await interaction.response.defer(ephemeral=ephemeral)
+        return True
+
+    async def _app_send(self, interaction, *args, **kwargs):
+        return await interaction.followup.send(*args, **kwargs)
+
+    async def _app_update(self, interaction, name: str, field: str, value):
+        if not await self._app_begin(interaction):
             return
         row = await database.async_get_custom_embed(interaction.guild.id, name)
         if not row:
-            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
         if field == "color":
             value = value.strip().lstrip("#")
             if value.casefold() == "off":
                 value = None
             elif not re.fullmatch(r"[0-9a-fA-F]{6}", value):
-                await interaction.response.send_message("Use a six-digit hex color.", ephemeral=True)
+                await self._app_send(interaction, "Use a six-digit hex color.", ephemeral=True)
                 return
         elif field.endswith("_url"):
             if value.casefold() in {"off", "none"}:
                 value = None
             elif not URL_RE.match(value):
-                await interaction.response.send_message("Use a valid http(s) URL or off.", ephemeral=True)
+                await self._app_send(interaction, "Use a valid http(s) URL or off.", ephemeral=True)
                 return
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
         await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        await interaction.response.send_message("Embed updated.", ephemeral=True)
+        await self._app_send(interaction, "Embed updated.", ephemeral=True)
 
     @slash_embed.command(name="create", description="Create a reusable named embed.")
     async def _app_create(self, interaction: discord.Interaction, name: str):
-        if not await self._app_allowed(interaction):
+        if not await self._app_begin(interaction):
             return
         name = self.name_ok(name)
         if not name:
-            await interaction.response.send_message("Embed names must be 1–16 characters with no spaces.", ephemeral=True)
+            await self._app_send(
+                interaction,
+                "Embed names must be 1–16 characters with no spaces.",
+                ephemeral=True,
+            )
             return
         if len(await database.async_list_custom_embeds(interaction.guild.id)) >= 5:
-            await interaction.response.send_message("This server has reached the five-embed limit.", ephemeral=True)
+            await self._app_send(
+                interaction,
+                "This server has reached the five-embed limit.",
+                ephemeral=True,
+            )
             return
         if not await database.async_create_custom_embed(interaction.guild.id, name):
-            await interaction.response.send_message("That embed already exists.", ephemeral=True)
+            await self._app_send(interaction, "That embed already exists.", ephemeral=True)
             return
-        await interaction.response.send_message("Embed created.", ephemeral=True)
+        await self._app_send(interaction, "Embed created.", ephemeral=True)
 
     @slash_embed.command(name="list", description="List reusable embeds.")
     async def _app_list(self, interaction: discord.Interaction):
-        if not await self._app_allowed(interaction):
+        if not await self._app_begin(interaction):
             return
         rows = await database.async_list_custom_embeds(interaction.guild.id)
-        await interaction.response.send_message(
+        await self._app_send(
+            interaction,
             "Embeds: " + (", ".join(row["name"] for row in rows) if rows else "none"),
             ephemeral=True,
         )
 
     @slash_embed.command(name="show", description="Preview a reusable embed.")
     async def _app_show(self, interaction: discord.Interaction, name: str):
-        if not await self._app_allowed(interaction):
+        if not await self._app_begin(interaction, ephemeral=False):
             return
         row = await database.async_get_custom_embed(interaction.guild.id, name)
         if not row:
-            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
-        await interaction.response.send_message(embed=self.make(row), allowed_mentions=discord.AllowedMentions.none())
+        await self._app_send(
+            interaction,
+            embed=self.make(row),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @slash_embed.command(name="delete", description="Delete a reusable embed.")
     async def _app_delete(self, interaction: discord.Interaction, name: str):
-        if not await self._app_allowed(interaction):
+        if not await self._app_begin(interaction):
             return
         if not await database.async_delete_custom_embed(interaction.guild.id, name):
-            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
-        await interaction.response.send_message("Embed deleted.", ephemeral=True)
+        await self._app_send(interaction, "Embed deleted.", ephemeral=True)
 
     async def _app_edit_simple(self, interaction, name: str, value: str, field: str):
         await self._app_update(interaction, name, field, value)
@@ -336,13 +361,21 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
 
     @slash_edit.command(name="all", description="Edit using key=value pairs separated by |.")
     async def _app_edit_all(self, interaction: discord.Interaction, name: str, values: str):
-        if not await self._app_allowed(interaction):
+        if not await self._app_begin(interaction):
             return
         row = await database.async_get_custom_embed(interaction.guild.id, name)
         if not row:
-            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            await self._app_send(interaction, "That embed does not exist.", ephemeral=True)
             return
-        fields = {"title": "title", "description": "description", "color": "color", "image": "image_url", "thumbnail": "thumbnail_url", "footer": "footer", "timestamp": "use_timestamp"}
+        fields = {
+            "title": "title",
+            "description": "description",
+            "color": "color",
+            "image": "image_url",
+            "thumbnail": "thumbnail_url",
+            "footer": "footer",
+            "timestamp": "use_timestamp",
+        }
         for part in values.split("|"):
             if "=" not in part:
                 continue
@@ -352,7 +385,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
                 if field == "use_timestamp":
                     value = value.casefold() in {"true", "yes", "on", "1"}
                 await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        await interaction.response.send_message("Embed updated.", ephemeral=True)
+        await self._app_send(interaction, "Embed updated.", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(EmbedsCog(bot))
