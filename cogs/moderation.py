@@ -1,6 +1,8 @@
 """Moderation commands with persistent action history and moderator searches."""
 
 import logging
+from datetime import timedelta
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -50,7 +52,7 @@ class ModerationCog(commands.Cog, name="ModerationCog"):
     @commands.hybrid_command(name="timeout", aliases=["mute"], description="Timeout a member and record the moderation action.")
     @commands.has_permissions(moderate_members=True)
     async def timeout(self, ctx: commands.Context, member: discord.Member, minutes: app_commands.Range[int, 1, 40320], *, reason: str = "No reason provided"):
-        until = discord.utils.utcnow() + discord.timedelta(minutes=minutes)
+        until = discord.utils.utcnow() + timedelta(minutes=minutes)
         await member.timeout(until, reason=reason)
         await self._record(ctx.guild, member, ctx.author, "timeout", reason)
         await ctx.send(view=notice(f"Timed out {member.mention} for {minutes} minutes."), ephemeral=bool(ctx.interaction))
