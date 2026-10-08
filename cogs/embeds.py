@@ -262,7 +262,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             return
         await interaction.response.send_message("Embed created.", ephemeral=True)
 
-    async def _app_list(self, interaction):
+    async def _app_list(self, interaction: discord.Interaction):
         if not await self._app_allowed(interaction):
             return
         rows = await database.async_list_custom_embeds(interaction.guild.id)
