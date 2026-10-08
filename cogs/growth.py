@@ -200,8 +200,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             guild_cache.pop(invite.code, None)
 
     def _message_text(self, value, member):
-        return (value or "").replace("{user}", member.display_name).replace(
-            "{user.mention}", member.mention
+        # Replace the longer token first; otherwise {user.mention}
+        # becomes "<display name>.mention" and never reaches Discord as a ping.
+        return (value or "").replace("{user.mention}", member.mention).replace(
+            "{user}", member.display_name
         ).replace("{server}", member.guild.name).replace(
             "{member_count}", str(member.guild.member_count or 0)
         )
