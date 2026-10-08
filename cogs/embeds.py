@@ -291,6 +291,27 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_edit_simple(self, interaction, name: str, value: str, field: str):
         await self._app_update(interaction, name, field, value)
 
+    async def _app_edit_title(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "title")
+
+    async def _app_edit_description(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "description")
+
+    async def _app_edit_color(self, interaction: discord.Interaction, name: str, value: str):
+        await self._app_edit_simple(interaction, name, value, "color")
+
+    async def _app_edit_image(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "image_url")
+
+    async def _app_edit_thumbnail(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "thumbnail_url")
+
+    async def _app_edit_footer(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "footer")
+
+    async def _app_edit_author(self, interaction: discord.Interaction, name: str, value: str = "off"):
+        await self._app_edit_simple(interaction, name, value, "author_name")
+
     async def _app_edit_timestamp(self, interaction, name: str, enabled: bool):
         await self._app_update(interaction, name, "use_timestamp", enabled)
 
@@ -326,13 +347,13 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         for command in commands_to_add:
             self._slash_embed.add_command(command)
         edit_specs = [
-            ("title", "Edit title.", lambda i, n, v: self._app_edit_simple(i, n, v, "title")),
-            ("description", "Edit description.", lambda i, n, v: self._app_edit_simple(i, n, v, "description")),
-            ("color", "Edit color.", lambda i, n, v: self._app_edit_simple(i, n, v, "color")),
-            ("image", "Edit image URL.", lambda i, n, v: self._app_edit_simple(i, n, v, "image_url")),
-            ("thumbnail", "Edit thumbnail URL.", lambda i, n, v: self._app_edit_simple(i, n, v, "thumbnail_url")),
-            ("footer", "Edit footer.", lambda i, n, v: self._app_edit_simple(i, n, v, "footer")),
-            ("author", "Edit author.", lambda i, n, v: self._app_edit_simple(i, n, v, "author_name")),
+            ("title", "Edit title.", self._app_edit_title),
+            ("description", "Edit description.", self._app_edit_description),
+            ("color", "Edit color.", self._app_edit_color),
+            ("image", "Edit image URL.", self._app_edit_image),
+            ("thumbnail", "Edit thumbnail URL.", self._app_edit_thumbnail),
+            ("footer", "Edit footer.", self._app_edit_footer),
+            ("author", "Edit author.", self._app_edit_author),
             ("timestamp", "Toggle timestamp.", self._app_edit_timestamp),
             ("all", "Edit using key=value pairs separated by |.", self._app_edit_all),
         ]
