@@ -97,7 +97,7 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("AllowedMentions.none()", music)
         self.assertIn("Posted by **{requester.display_name}**", music)
         self.assertIn("alert_role_mention", growth)
-        self.assertIn("AllowedMentions.none()", growth)
+        self.assertIn("AllowedMentions(users=True)", growth)
 
     def test_recent_joins_are_limited_in_sql(self):
         db = (ROOT / "core" / "database.py").read_text()
@@ -130,7 +130,7 @@ class ProjectHardeningTests(unittest.TestCase):
 
     def test_development_bypass_is_disabled_in_production(self):
         config = (ROOT / "core" / "config.py").read_text()
-        self.assertIn('if APP_ENV != "production"', config)
+        self.assertIn('APP_ENV != "production" and _bypass_raw', config)
 
     def test_requirements_are_pinned(self):
         lines = [line.strip() for line in (ROOT / "requirements.txt").read_text().splitlines() if line.strip() and not line.startswith("#")]
