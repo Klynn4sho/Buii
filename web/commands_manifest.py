@@ -46,6 +46,8 @@ COMMANDS = [
     # --- Staff directory ---
     {"name": "hierarchy", "aliases": ["hr"], "category": "staff", "description": "Render a staff directory image of every moderation role."},
     # --- Server information ---
+    {"name": "stickmessage", "aliases": ["sm"], "category": "server", "description": "Create or replace a sticky message in the current channel."},
+    {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Configure automatic one-boost and two-plus-boost roles."},
     {"name": "serverinfo", "aliases": ["si", "server", "guildinfo"], "category": "server", "description": "Show server identity, member totals, channels, and verification details."},
     # --- Admin ---
     {"name": "help", "aliases": ["commands", "h"], "category": "admin", "description": "Browse every command by category, with search."},
