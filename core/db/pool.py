@@ -1,6 +1,7 @@
 """PostgreSQL connection-pool lifecycle and health helpers."""
 
 import logging
+import time
 
 import psycopg2
 from psycopg2 import pool
@@ -26,7 +27,17 @@ def init_db_pool():
 def get_db_conn():
     if db_pool is None:
         init_db_pool()
-    return db_pool.getconn()
+    # ThreadedConnectionPool raises immediately when all connections are busy.
+    # Short-lived contention is normal during member snapshots, so wait briefly
+    # instead of turning a transient spike into a failed Discord event.
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            return db_pool.getconn()
+        except psycopg2.pool.PoolError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 def release_db_conn(conn):
