@@ -94,7 +94,7 @@ class ModerationCog(commands.Cog, name="ModerationCog"):
             )
         if len(rows) > 20:
             lines.append("Showing 20 of %s matching actions." % len(rows))
-        await ctx.send(view=SimpleLayout("\\n".join(lines)), ephemeral=bool(ctx.interaction))
+        await ctx.send(view=SimpleLayout("\n".join(lines)), ephemeral=bool(ctx.interaction))
 
 
 async def setup(bot: commands.Bot):
