@@ -19,6 +19,15 @@ _HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._sticky_cache = {}
+
+    async def _get_sticky(self, guild_id, channel_id):
+        key = (guild_id, channel_id)
+        if key not in self._sticky_cache:
+            self._sticky_cache[key] = await database.async_get_sticky_message(
+                guild_id, channel_id
+            )
+        return self._sticky_cache[key]
 
     async def _delete_sticky_message(self, channel, sticky):
         message_id = sticky.get("message_id") if sticky else None
@@ -38,6 +47,13 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         await database.async_set_sticky_message(
             channel.guild.id, channel.id, sticky["content"], sent.id
         )
+        self._sticky_cache[(channel.guild.id, channel.id)] = {
+            "guild_id": channel.guild.id,
+            "channel_id": channel.id,
+            "content": sticky["content"],
+            "message_id": sent.id,
+            "enabled": True,
+        }
         return sent
 
     @commands.hybrid_command(
@@ -53,10 +69,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             return
         text = message.strip()
         if text.casefold() == "off":
-            sticky = await database.async_get_sticky_message(ctx.guild.id, ctx.channel.id)
+            sticky = await self._get_sticky(ctx.guild.id, ctx.channel.id)
             if sticky:
                 await self._delete_sticky_message(ctx.channel, sticky)
                 await database.async_clear_sticky_message(ctx.guild.id, ctx.channel.id)
+            self._sticky_cache.pop((ctx.guild.id, ctx.channel.id), None)
             await ctx.send(view=notice("Sticky message disabled in this channel."), ephemeral=True)
             return
         if not text:
@@ -66,7 +83,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             await ctx.send(view=notice("Sticky messages are limited to 4000 characters."), ephemeral=True)
             return
 
-        previous = await database.async_get_sticky_message(ctx.guild.id, ctx.channel.id)
+        previous = await self._get_sticky(ctx.guild.id, ctx.channel.id)
         if previous:
             await self._delete_sticky_message(ctx.channel, previous)
         await self._post_sticky(ctx.channel, {"content": text})
@@ -79,7 +96,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        sticky = await database.async_get_sticky_message(message.guild.id, message.channel.id)
+        sticky = await self._get_sticky(message.guild.id, message.channel.id)
         if not sticky:
             return
         try:
@@ -328,15 +345,17 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
 
     @commands.Cog.listener()
     async def on_member_update(self, before: discord.Member, after: discord.Member):
+        was_boosting = before.premium_since is not None
+        is_boosting = after.premium_since is not None
+        if was_boosting == is_boosting:
+            return
         config = await database.async_get_booster_role_config(after.guild.id)
         if not config:
             return
-        was_boosting = before.premium_since is not None
-        is_boosting = after.premium_since is not None
         if not was_boosting and is_boosting:
             count = await database.async_increment_booster_count(after.guild.id, after.id)
             await self._apply_member_role(after, count, config)
-        elif was_boosting and not is_boosting:
+        else:
             await self._apply_member_role(after, 0, config)
 
     @commands.Cog.listener()
