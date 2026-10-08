@@ -854,10 +854,11 @@ def _raw_update_custom_embed(guild_id, name, field, value):
         cursor = conn.cursor()
         cursor.execute(
             "UPDATE custom_embeds SET " + field + " = %s, updated_at = NOW() "
-            "WHERE guild_id = %s AND name = %s",
+            "WHERE guild_id = %s AND name = %s "
+            "RETURNING *",
             (value, guild_id, name)
         )
-        updated = cursor.rowcount == 1
+        updated = cursor.fetchone()
         conn.commit()
         cursor.close()
         return updated
