@@ -195,7 +195,6 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         description="Configure per-member booster roles and their hierarchy anchors.",
         invoke_without_command=True,
     )
-    @has_mod_permission()
     async def boosterrole(self, ctx: commands.Context):
         if not ctx.guild:
             await ctx.send(view=notice("This command can only be used in a server."), ephemeral=True)
@@ -249,7 +248,6 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         ), ephemeral=True)
 
     @boosterrole.command(name="create", description="Create and link your personal booster role.")
-    @has_mod_permission()
     @app_commands.describe(name="Optional custom role name")
     async def boosterrole_create(self, ctx: commands.Context, *, name: str = None):
         if not ctx.guild or not isinstance(ctx.author, discord.Member):
