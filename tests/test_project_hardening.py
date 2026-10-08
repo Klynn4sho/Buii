@@ -212,6 +212,11 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn('description=description or " "', embeds)
         self.assertIn('if name else None', embeds)
 
+    def test_embed_update_returns_named_columns_for_preview_rendering(self):
+        database = (ROOT / "core" / "database.py").read_text()
+        self.assertIn("cursor = conn.cursor(cursor_factory=RealDictCursor)", database)
+        self.assertIn('"RETURNING *"', database)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
