@@ -58,7 +58,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             await ctx.send(view=notice(f"Embed {name} does not exist."), ephemeral=True)
         return row
 
-    @commands.hybrid_group(name="embed", aliases=["embeds"], description="Create and manage reusable server embeds.", invoke_without_command=True)
+    @commands.hybrid_group(name="embed", aliases=["embeds"], description="Create and manage reusable server embeds.", invoke_without_command=True, with_app_command=False)
     @has_mod_permission()
     async def embed(self, ctx):
         await ctx.send(view=notice("Use embed create, list, show, edit, or delete."), ephemeral=bool(ctx.interaction))
@@ -210,6 +210,145 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
         await database.async_update_custom_embed(ctx.guild.id, name, field, value)
+
+
+    async def _app_allowed(self, interaction):
+        if interaction.guild and (
+            interaction.user.guild_permissions.manage_guild
+            or interaction.user.guild_permissions.administrator
+        ):
+            return True
+        if not interaction.response.is_done():
+            await interaction.response.send_message("You need Manage Server to manage embeds.", ephemeral=True)
+        return False
+
+    async def _app_update(self, interaction, name, field, value):
+        if not await self._app_allowed(interaction):
+            return
+        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        if not row:
+            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            return
+        if field == "color":
+            value = value.strip().lstrip("#")
+            if value.casefold() == "off":
+                value = None
+            elif not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+                await interaction.response.send_message("Use a six-digit hex color.", ephemeral=True)
+                return
+        elif field.endswith("_url"):
+            if value.casefold() in {"off", "none"}:
+                value = None
+            elif not URL_RE.match(value):
+                await interaction.response.send_message("Use a valid http(s) URL or off.", ephemeral=True)
+                return
+        elif field != "use_timestamp":
+            value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
+        await database.async_update_custom_embed(interaction.guild.id, name, field, value)
+        await interaction.response.send_message("Embed updated.", ephemeral=True)
+
+    async def _app_create(self, interaction, name: str):
+        if not await self._app_allowed(interaction):
+            return
+        name = self.name_ok(name)
+        if not name:
+            await interaction.response.send_message("Embed names must be 1–16 characters with no spaces.", ephemeral=True)
+            return
+        if len(await database.async_list_custom_embeds(interaction.guild.id)) >= 5:
+            await interaction.response.send_message("This server has reached the five-embed limit.", ephemeral=True)
+            return
+        if not await database.async_create_custom_embed(interaction.guild.id, name):
+            await interaction.response.send_message("That embed already exists.", ephemeral=True)
+            return
+        await interaction.response.send_message("Embed created.", ephemeral=True)
+
+    async def _app_list(self, interaction):
+        if not await self._app_allowed(interaction):
+            return
+        rows = await database.async_list_custom_embeds(interaction.guild.id)
+        await interaction.response.send_message(
+            "Embeds: " + (", ".join(row["name"] for row in rows) if rows else "none"),
+            ephemeral=True,
+        )
+
+    async def _app_show(self, interaction, name: str):
+        if not await self._app_allowed(interaction):
+            return
+        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        if not row:
+            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            return
+        await interaction.response.send_message(embed=self.make(row), allowed_mentions=discord.AllowedMentions.none())
+
+    async def _app_delete(self, interaction, name: str):
+        if not await self._app_allowed(interaction):
+            return
+        if not await database.async_delete_custom_embed(interaction.guild.id, name):
+            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            return
+        await interaction.response.send_message("Embed deleted.", ephemeral=True)
+
+    async def _app_edit_simple(self, interaction, name: str, value: str, field: str):
+        await self._app_update(interaction, name, field, value)
+
+    async def _app_edit_timestamp(self, interaction, name: str, enabled: bool):
+        await self._app_update(interaction, name, "use_timestamp", enabled)
+
+    async def _app_edit_all(self, interaction, name: str, values: str):
+        if not await self._app_allowed(interaction):
+            return
+        row = await database.async_get_custom_embed(interaction.guild.id, name)
+        if not row:
+            await interaction.response.send_message("That embed does not exist.", ephemeral=True)
+            return
+        fields = {"title": "title", "description": "description", "color": "color", "image": "image_url", "thumbnail": "thumbnail_url", "footer": "footer", "timestamp": "use_timestamp"}
+        for part in values.split("|"):
+            if "=" not in part:
+                continue
+            key, value = [item.strip() for item in part.split("=", 1)]
+            field = fields.get(key.casefold())
+            if field:
+                if field == "use_timestamp":
+                    value = value.casefold() in {"true", "yes", "on", "1"}
+                await database.async_update_custom_embed(interaction.guild.id, name, field, value)
+        await interaction.response.send_message("Embed updated.", ephemeral=True)
+
+    async def cog_load(self):
+        self._slash_embed = app_commands.Group(name="embed", description="Create and manage reusable embeds.")
+        self._slash_edit = app_commands.Group(name="edit", description="Edit a reusable embed.")
+        self._slash_embed.add_command(self._slash_edit)
+        commands_to_add = [
+            app_commands.Command(name="create", description="Create a reusable named embed.", callback=self._app_create),
+            app_commands.Command(name="list", description="List reusable embeds.", callback=self._app_list),
+            app_commands.Command(name="show", description="Preview a reusable embed.", callback=self._app_show),
+            app_commands.Command(name="delete", description="Delete a reusable embed.", callback=self._app_delete),
+        ]
+        for command in commands_to_add:
+            self._slash_embed.add_command(command)
+        edit_specs = [
+            ("title", "Edit title.", lambda i, n, v: self._app_edit_simple(i, n, v, "title")),
+            ("description", "Edit description.", lambda i, n, v: self._app_edit_simple(i, n, v, "description")),
+            ("color", "Edit color.", lambda i, n, v: self._app_edit_simple(i, n, v, "color")),
+            ("image", "Edit image URL.", lambda i, n, v: self._app_edit_simple(i, n, v, "image_url")),
+            ("thumbnail", "Edit thumbnail URL.", lambda i, n, v: self._app_edit_simple(i, n, v, "thumbnail_url")),
+            ("footer", "Edit footer.", lambda i, n, v: self._app_edit_simple(i, n, v, "footer")),
+            ("author", "Edit author.", lambda i, n, v: self._app_edit_simple(i, n, v, "author_name")),
+            ("timestamp", "Toggle timestamp.", self._app_edit_timestamp),
+            ("all", "Edit using key=value pairs separated by |.", self._app_edit_all),
+        ]
+        for name, description, callback in edit_specs:
+            if name == "timestamp":
+                command = app_commands.Command(name=name, description=description, callback=callback)
+            else:
+                command = app_commands.Command(name=name, description=description, callback=callback)
+            self._slash_edit.add_command(command)
+        self.bot.tree.add_command(self._slash_embed)
+
+    async def cog_unload(self):
+        try:
+            self.bot.tree.remove_command("embed")
+        except Exception:
+            pass
 
 
 async def setup(bot):
