@@ -874,7 +874,7 @@ document.addEventListener("click", event => {
   });
 });
 
-const pages = ["home", "commands", "config", "stats", "stats-growth", "stats-music", "stats-reliability"];
+const pages = ["home", "commands", "config", "editors", "stats", "stats-growth", "stats-music", "stats-reliability"];
 let currentAnalyticsView = "overview";
 
 function prepareAnalyticsGroups() {
