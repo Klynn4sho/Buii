@@ -518,3 +518,107 @@ def health():
     except bridge.BotNotReady:
         return jsonify({"connected": False, "starting": True})
     return jsonify(h)
+
+
+@bp.route("/api/guilds/<guild_id>/features")
+@guild_access_required
+def get_features(guild_id):
+    gid = int(guild_id)
+    messages = {}
+    for event in ("welcome", "leave"):
+        row = database._raw_get_server_message(gid, event)
+        if row:
+            messages[event] = {
+                "channel_id": str(row["channel_id"]) if row.get("channel_id") else None,
+                "mode": row["mode"], "content": row["content"] or "",
+                "title": row["title"] or "", "color": row["color"] or "5865f2",
+                "footer": row["footer"] or "",
+            }
+        else:
+            messages[event] = None
+    booster = database._raw_get_booster_role_config(gid) or {}
+    assignments = database._raw_get_booster_role_assignments(gid)
+    sticky_channels = {}
+    for slot in range(1, 6):
+        channel_id = database._raw_get_sticky_slot_channel(gid, slot)
+        if channel_id:
+            sticky_channels[str(slot)] = str(channel_id)
+    return jsonify({
+        "messages": messages,
+        "sticky_channels": sticky_channels,
+        "booster": {
+            "one_anchor_role_id": str(booster.get("one_anchor_role_id")) if booster.get("one_anchor_role_id") else None,
+            "two_anchor_role_id": str(booster.get("two_anchor_role_id")) if booster.get("two_anchor_role_id") else None,
+            "assignments": len(assignments),
+        },
+    })
+
+
+@bp.route("/api/guilds/<guild_id>/features", methods=["PATCH"])
+@guild_access_required
+def patch_features(guild_id):
+    gid = int(guild_id)
+    body = request.get_json(silent=True) or {}
+    try:
+        if not isinstance(body, dict):
+            raise ValueError("Request body must be an object.")
+        channel_ids = []
+        for message in body.get("messages", {}).values():
+            if isinstance(message, dict) and message.get("channel_id"):
+                channel_ids.append(("channel_id", message["channel_id"]))
+        for channel_id in body.get("sticky_channels", {}).values():
+            channel_ids.append(("channel_id", channel_id))
+        booster = body.get("booster") or {}
+        for field in ("one_anchor_role_id", "two_anchor_role_id"):
+            if booster.get(field):
+                channel_ids.append(("role_id", booster[field]))
+        ids = {field: _parse_optional_snowflake(value, field) for field, value in channel_ids}
+        if ids:
+            ok, error = bridge.run_on_bot(
+                current_app.bot, bridge.validate_guild_config_ids, gid,
+                {field: value for field, value in channel_ids}
+            )
+            if not ok:
+                return jsonify({"error": error}), 400
+
+        for event in ("welcome", "leave"):
+            message = body.get("messages", {}).get(event)
+            if message is None:
+                continue
+            mode = str(message.get("mode", "text")).lower()
+            if mode == "off":
+                database._raw_clear_server_message(gid, event)
+                continue
+            if mode not in {"text", "embed", "component"}:
+                raise ValueError("Message mode must be text, embed, component, or off.")
+            database._raw_set_server_message(
+                gid, event, ids.get("channel_id") if message.get("channel_id") else None,
+                mode, str(message.get("content", ""))[:4000],
+                str(message.get("title", ""))[:256],
+                str(message.get("color", "5865f2")).lstrip("#")[:6],
+                str(message.get("footer", ""))[:256], None,
+            )
+
+        for slot, channel_id in (body.get("sticky_channels") or {}).items():
+            slot_number = int(slot)
+            if not 1 <= slot_number <= 5:
+                raise ValueError("Sticky slots must be between 1 and 5.")
+            database._raw_set_sticky_slot_channel(gid, slot_number, ids.get("channel_id"))
+
+        if booster:
+            old = database._raw_get_booster_role_config(gid) or {}
+            database._raw_set_booster_role_config(
+                gid, old.get("one_role_id"), old.get("two_role_id"),
+                _parse_optional_snowflake(booster.get("one_anchor_role_id"), "one_anchor_role_id"),
+                _parse_optional_snowflake(booster.get("two_anchor_role_id"), "two_anchor_role_id"),
+                old.get("one_color"), old.get("two_color"),
+                old.get("one_icon"), old.get("two_icon"),
+            )
+        return jsonify({"ok": True})
+    except (ValueError, TypeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    except (bridge.BotNotReady, TimeoutError) as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception:
+        logger.exception("Dashboard feature update failed for guild %s", guild_id)
+        return jsonify({"error": "Could not save feature settings."}), 500
