@@ -189,6 +189,42 @@
         <div class="command-list" id="commandList"><div class="muted" style="padding:12px">Loading…</div></div>
       </section>
 
+      <!-- EDITORS -->
+      <section class="page" id="page-editors">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">Content tools</div>
+            <h1>Embed &amp; Component Editors</h1>
+            <p>Build reusable embeds and Components V2 definitions in a dedicated workspace without crowding server configuration.</p>
+          </div>
+        </div>
+                <div class="automation-grid editor-grid" id="studioGrid">
+          <div class="automation-card">
+            <div class="automation-icon">🧩</div>
+            <div class="automation-content">
+              <div class="automation-heading"><div><h2>Embed Studio</h2><span class="automation-status">Discohook-style preview</span></div></div>
+              <div class="config-field"><select id="studioEmbedSelect"><option value="">New embed</option></select><input id="studioEmbedName" maxlength="16" placeholder="embed_name"></div>
+              <input id="studioEmbedTitle" placeholder="Title"><textarea id="studioEmbedDescription" placeholder="Description"></textarea>
+              <div class="config-field"><input id="studioEmbedColor" placeholder="#5865f2"><input id="studioEmbedImage" placeholder="Image CDN URL"></div>
+              <div class="config-field"><input id="studioEmbedThumbnail" placeholder="Thumbnail CDN URL"><input id="studioEmbedFooter" placeholder="Footer"></div>
+              <label><input type="checkbox" id="studioEmbedTimestamp"> Timestamp</label>
+              <div id="studioEmbedPreview" class="card"></div>
+              <button class="small-button" id="studioEmbedSave">Save embed</button><button class="small-button" id="studioEmbedDelete">Delete embed</button>
+            </div>
+          </div>
+          <div class="automation-card">
+            <div class="automation-icon">⚙</div>
+            <div class="automation-content">
+              <div class="automation-heading"><div><h2>Component Studio</h2><span class="automation-status">Website-only Components V2 builder</span></div></div>
+              <input id="studioComponentName" maxlength="32" placeholder="component_name">
+              <textarea id="studioComponentDefinition" rows="12" placeholder='{"items":[{"type":"text","content":"Hello"}]}'></textarea>
+              <pre id="studioComponentPreview"></pre>
+              <button class="small-button" id="studioComponentSave">Save component</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- CONFIGURATION -->
       <section class="page" id="page-config">
         <div class="page-header">
@@ -315,31 +351,7 @@
           </div></div>
         </div>
 
-        <div class="automation-grid" id="studioGrid">
-          <div class="automation-card">
-            <div class="automation-icon">🧩</div>
-            <div class="automation-content">
-              <div class="automation-heading"><div><h2>Embed Studio</h2><span class="automation-status">Discohook-style preview</span></div></div>
-              <div class="config-field"><select id="studioEmbedSelect"><option value="">New embed</option></select><input id="studioEmbedName" maxlength="16" placeholder="embed_name"></div>
-              <input id="studioEmbedTitle" placeholder="Title"><textarea id="studioEmbedDescription" placeholder="Description"></textarea>
-              <div class="config-field"><input id="studioEmbedColor" placeholder="#5865f2"><input id="studioEmbedImage" placeholder="Image CDN URL"></div>
-              <div class="config-field"><input id="studioEmbedThumbnail" placeholder="Thumbnail CDN URL"><input id="studioEmbedFooter" placeholder="Footer"></div>
-              <label><input type="checkbox" id="studioEmbedTimestamp"> Timestamp</label>
-              <div id="studioEmbedPreview" class="card"></div>
-              <button class="small-button" id="studioEmbedSave">Save embed</button><button class="small-button" id="studioEmbedDelete">Delete embed</button>
-            </div>
-          </div>
-          <div class="automation-card">
-            <div class="automation-icon">⚙</div>
-            <div class="automation-content">
-              <div class="automation-heading"><div><h2>Component Studio</h2><span class="automation-status">Website-only Components V2 builder</span></div></div>
-              <input id="studioComponentName" maxlength="32" placeholder="component_name">
-              <textarea id="studioComponentDefinition" rows="12" placeholder='{"items":[{"type":"text","content":"Hello"}]}'></textarea>
-              <pre id="studioComponentPreview"></pre>
-              <button class="small-button" id="studioComponentSave">Save component</button>
-            </div>
-          </div>
-        </div>
+
       </section>
 
       <!-- STATS -->
