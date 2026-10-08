@@ -73,7 +73,7 @@ class ModerationCog(commands.Cog, name="ModerationCog"):
     )
     async def bans(
         self, ctx: commands.Context, moderator: discord.Member = None,
-        member: discord.User = None, action: str = None,
+        member: discord.User = None, action: str = "ban",
     ):
         rows = await database.async_get_moderation_actions(
             ctx.guild.id,
