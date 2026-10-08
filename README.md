@@ -9,9 +9,10 @@ migrated from embeds to Discord's Components V2 UI system.
 
 ## UI: Components V2, not embeds
 
-Every response in this bot is a `discord.ui.LayoutView` — nothing sends
-`discord.Embed` anywhere. This requires **discord.py >= 2.6.0** (Components
-V2 support; current stable is 2.7.x), pinned in `requirements.txt`.
+Most bot responses use `discord.ui.LayoutView` and Components V2. Saved
+embed commands intentionally use `discord.Embed` so reusable embeds can be
+stored and edited. This requires **discord.py >= 2.6.0** (Components V2
+support; current stable is 2.7.x), pinned in `requirements.txt`.
 
 The design rule, defined and explained in `core/components.py`: **every
 response is wrapped in a `ui.Container`** (the bordered "boxed" panel), and
