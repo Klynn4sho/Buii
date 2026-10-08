@@ -151,6 +151,25 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertRegex(manifest, r'"name": "stickmessage".*"aliases": \["sm"\]')
         self.assertRegex(manifest, r'"name": "boosterrole".*"aliases": \["br"\]')
 
+    def test_server_management_features_are_wired(self):
+        database = (ROOT / "core" / "database.py").read_text()
+        features = (ROOT / "cogs" / "server_features.py").read_text()
+        moderation = (ROOT / "cogs" / "moderation.py").read_text()
+        growth = (ROOT / "cogs" / "growth.py").read_text()
+        main = (ROOT / "main.py").read_text()
+        api = (ROOT / "web" / "api.py").read_text()
+        self.assertIn("server_messages", database)
+        self.assertIn("moderation_actions", database)
+        self.assertIn('name="create"', features)
+        self.assertIn('name="list"', features)
+        self.assertIn('name="delete"', features)
+        self.assertIn('name="bans"', moderation)
+        self.assertIn('name="welcome"', growth)
+        self.assertIn('name="leave"', growth)
+        self.assertIn('"cogs.moderation"', main)
+        self.assertIn("/api/guilds/<guild_id>/features", api)
+        self.assertIn("/api/guilds/<guild_id>/moderation-history", api)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
