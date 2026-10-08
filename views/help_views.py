@@ -53,7 +53,8 @@ CATEGORIES = (
     Category("growth", "🔗", "Invites & Growth", "GrowthCog", "invite tracking, join alerts & analytics"),
     Category("staff", "🪪", "Staff Directory", "HierarchyCog", "role hierarchy image"),
     Category("server", "🖥️", "Server Information", "ServerInfoCog", "server overview & member totals"),
-    Category("admin", "🛠️", "Admin & Tools", "AdminCog", "help & slash-command sync"),
+    Category("admin", "🛠️", "Admin & Tools", "AdminCog", "help, moderation & slash-command sync"),
+    Category("utility", "🧰", "Utility", "EmbedsCog", "reusable embeds and components"),
 )
 OTHER = Category("other", "📦", "Other", "", "everything else")
 
@@ -73,10 +74,17 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
     """Merge prefix and slash commands, including every nested group command."""
     cog_to_key = {c.cog: c.key for c in CATEGORIES}
     cog_to_key["ServerFeaturesCog"] = "server"
+    cog_to_key["ModerationCog"] = "admin"
+    cog_to_key["EmbedsCog"] = "utility"
     entries: dict[str, HelpEntry] = {}
 
     def is_hidden_playlist(name: str) -> bool:
         return name.rsplit(" ", 1)[-1] in PLAYLIST_SYNC_COMMANDS
+
+    def command_category(name: str, cog_name: str | None) -> str:
+        if name == "embed" or name.startswith("embed "):
+            return "utility"
+        return cog_to_key.get(cog_name, OTHER.key)
 
     for cmd in bot.walk_commands():
         qualified_name = getattr(cmd, "qualified_name", cmd.name)
@@ -88,7 +96,7 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
         entries[qualified_name] = HelpEntry(
             name=qualified_name,
             description=cmd.description or cmd.short_doc or "No description.",
-            category=cog_to_key.get(cmd.cog_name, OTHER.key),
+            category=command_category(qualified_name, cmd.cog_name),
             usage=cmd.signature or "",
             aliases=list(cmd.aliases),
             prefix=True,
@@ -121,7 +129,7 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
         entries[qualified_name] = HelpEntry(
             name=qualified_name,
             description=getattr(app_cmd, "description", None) or "No description.",
-            category=cog_to_key.get(binding.qualified_name if binding else None, OTHER.key),
+            category=command_category(qualified_name, binding.qualified_name if binding else None),
             usage=params,
             prefix=False,
             slash=True,
