@@ -629,6 +629,26 @@ async function loadFeatures(guildId) {
   } catch (e) { showLoadError(e); }
 }
 
+async function loadModerationHistory() {
+  if (!currentGuildId) return;
+  const moderator = document.getElementById("featureModeratorId").value.trim();
+  const action = document.getElementById("featureActionFilter").value.trim();
+  const params = new URLSearchParams();
+  if (moderator) params.set("moderator_id", moderator);
+  if (action) params.set("action", action);
+  try {
+    const data = await (await apiFetch("/api/guilds/" + currentGuildId + "/moderation-history?" + params)).json();
+    const holder = document.getElementById("moderationHistoryResults");
+    holder.replaceChildren();
+    for (const item of data.actions || []) {
+      const row = document.createElement("p");
+      row.textContent = item.created_at.slice(0, 16).replace("T", " ") + " · " + item.action + " · " + item.target_name + " · by " + item.moderator_name;
+      holder.appendChild(row);
+    }
+    if (!data.actions?.length) holder.textContent = "No matching actions.";
+  } catch (e) { showLoadError(e); }
+}
+
 async function saveFeatures(payload) {
   if (!currentGuildId) return;
   try {
@@ -834,6 +854,8 @@ document.getElementById("refreshDashboardButton").addEventListener("click", asyn
 document.getElementById("commandSearch").addEventListener("input", filterCommands);
 document.getElementById("commandCategory").addEventListener("change", filterCommands);
 document.getElementById("growthPeriod").addEventListener("change", () => loadGrowthChart(currentGuildId));
+
+document.getElementById("searchModerationHistory")?.addEventListener("click", loadModerationHistory);
 
 document.querySelectorAll("[data-save-feature]").forEach(button => {
   button.addEventListener("click", () => {
