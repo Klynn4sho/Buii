@@ -50,7 +50,7 @@ COMMANDS = [
     {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Configure automatic one-boost and two-plus-boost roles."},
     {"name": "welcome", "category": "server", "description": "Configure text, embed, or component welcome messages."},
     {"name": "leave", "aliases": ["goodbye"], "category": "server", "description": "Configure text, embed, or component leave messages."},
-    {"name": "br", "aliases": ["boosterrole"], "category": "server", "description": "Manage personal booster roles and hierarchy anchors."},
+    {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Manage personal booster roles and hierarchy anchors."},
     {"name": "warn", "category": "server", "description": "Record a warning for a member."},
     {"name": "kick", "category": "server", "description": "Kick a member and record the action."},
     {"name": "ban", "category": "server", "description": "Ban a member and record the action."},
