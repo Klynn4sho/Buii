@@ -474,13 +474,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         alert_status = _risk_status(account_age_days)
         maturity_bar = account_maturity_bar(account_age_days)
 
-        alert_role_label = ""
+        alert_role_mention = ""
         if account_age_days < 7:
             alert_role_id = await database.async_get_alert_role(ctx.guild.id)
             if alert_role_id:
                 alert_role = ctx.guild.get_role(alert_role_id)
                 if alert_role:
-                    alert_role_label = f"Role: {alert_role.name}"
+                    alert_role_mention = alert_role.mention
 
         card_buf = await create_join_card(
             self.bot.http_session, ctx.author.display_avatar.url,
@@ -488,7 +488,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             ctx.author.name, ctx.author.id, "TESTCODE", account_age_days, alert_status,
             ctx.guild.member_count, _risk_color(account_age_days).to_rgb(),
         )
-        ping_text = " · ".join(part for part in (alert_role_label, f"User: {ctx.author.display_name}") if part)
+        ping_text = " · ".join(part for part in (alert_role_mention, f"User: {ctx.author.display_name}") if part)
         view = JoinAlertView(
             discord.File(fp=card_buf, filename=f"test-join-{ctx.author.id}.png"),
             ping_text, ctx.author.id, ctx.author.id, "TESTCODE",
@@ -496,7 +496,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         )
         await ctx.send(
             view=view, file=view.file,
-            allowed_mentions=discord.AllowedMentions.none(),
+            allowed_mentions=discord.AllowedMentions(users=False, roles=True),
         )
 
     @commands.hybrid_command(name="analytics", aliases=["an", "growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
