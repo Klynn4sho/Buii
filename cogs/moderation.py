@@ -72,8 +72,8 @@ class ModerationCog(commands.Cog, name="ModerationCog"):
         action="Optional action filter: ban, kick, warn, timeout, or unban",
     )
     async def bans(
-        self, ctx: commands.Context, moderator: discord.Member = None,
-        member: discord.User = None, action: str = "ban",
+        self, ctx: commands.Context, member: discord.User = None,
+        moderator: discord.Member = None, action: str = "ban",
     ):
         rows = await database.async_get_moderation_actions(
             ctx.guild.id,
