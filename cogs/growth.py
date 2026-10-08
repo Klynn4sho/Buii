@@ -220,9 +220,9 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 if custom.get("thumbnail_url"):
                     embed.set_thumbnail(url=replace(custom["thumbnail_url"]))
                 if custom.get("footer"):
-                    embed.set_footer(text=replace(custom["footer"]), icon_url=custom.get("footer_icon_url") or discord.utils.MISSING)
+                    embed.set_footer(text=replace(custom["footer"]), icon_url=custom.get("footer_icon_url")) if custom.get("footer_icon_url") else embed.set_footer(text=replace(custom["footer"]))
                 if custom.get("author_name"):
-                    embed.set_author(name=replace(custom["author_name"]), icon_url=custom.get("author_icon_url") or discord.utils.MISSING)
+                    embed.set_author(name=replace(custom["author_name"]), icon_url=custom.get("author_icon_url")) if custom.get("author_icon_url") else embed.set_author(name=replace(custom["author_name"]))
                 await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=True))
                 return True
         if mode == "embed":
