@@ -48,6 +48,10 @@ COMMANDS = [
     # --- Server information ---
     {"name": "stickmessage", "aliases": ["sm"], "category": "server", "description": "Create or replace a sticky message in the current channel."},
     {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Configure automatic one-boost and two-plus-boost roles."},
+    {"name": "welcome", "category": "server", "description": "Configure text, embed, or component welcome messages."},
+    {"name": "leave", "aliases": ["goodbye"], "category": "server", "description": "Configure text, embed, or component leave messages."},
+    {"name": "br", "aliases": ["boosterrole"], "category": "server", "description": "Manage personal booster roles and hierarchy anchors."},
+    {"name": "bans", "category": "server", "description": "Search moderation actions by moderator, member, or action."},
     {"name": "serverinfo", "aliases": ["si", "server", "guildinfo"], "category": "server", "description": "Show server identity, member totals, channels, and verification details."},
     # --- Admin ---
     {"name": "help", "aliases": ["commands", "h"], "category": "admin", "description": "Browse every command by category, with search."},
