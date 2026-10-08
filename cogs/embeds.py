@@ -312,10 +312,10 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
     async def _app_edit_author(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "author_name")
 
-    async def _app_edit_timestamp(self, interaction, name: str, enabled: bool):
+    async def _app_edit_timestamp(self, interaction: discord.Interaction, name: str, enabled: bool):
         await self._app_update(interaction, name, "use_timestamp", enabled)
 
-    async def _app_edit_all(self, interaction, name: str, values: str):
+    async def _app_edit_all(self, interaction: discord.Interaction, name: str, values: str):
         if not await self._app_allowed(interaction):
             return
         row = await database.async_get_custom_embed(interaction.guild.id, name)
@@ -365,7 +365,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
             self._slash_edit.add_command(command)
         self.bot.tree.add_command(self._slash_embed)
 
-    async def cog_unload(self):
+    def cog_unload(self):
         try:
             self.bot.tree.remove_command("embed")
         except Exception:
