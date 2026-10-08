@@ -134,12 +134,16 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
 
     @edit.command(name="image", description="Edit the main image.")
     @has_mod_permission()
-    async def image(self, ctx, name: str, value: str = "off"):
+    async def image(self, ctx, name: str, value: str = "off", attachment: discord.Attachment = None):
+        if attachment:
+            value = attachment.url
         await self.update(ctx, name, "image_url", value)
 
     @edit.command(name="thumbnail", description="Edit the thumbnail.")
     @has_mod_permission()
-    async def thumbnail(self, ctx, name: str, value: str = "off"):
+    async def thumbnail(self, ctx, name, value: str = "off", attachment: discord.Attachment = None):
+        if attachment:
+            value = attachment.url
         await self.update(ctx, name, "thumbnail_url", value)
 
     @edit.command(name="footer", description="Edit footer text.")
