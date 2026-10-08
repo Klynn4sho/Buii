@@ -462,6 +462,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     @app_commands.autocomplete(embed_name=saved_embed_autocomplete)
     async def welcomeembed(self, ctx: commands.Context, channel: discord.TextChannel, embed_name: str):
+        embed_name = embed_name.strip()
+        if not await database.async_get_custom_embed(ctx.guild.id, embed_name):
+            await ctx.send(view=notice(f"Saved embed {embed_name!r} was not found."), ephemeral=bool(ctx.interaction))
+            return
         await database.async_set_server_message(
             ctx.guild.id, "welcome", channel.id, "embed",
             "{embed:" + embed_name + "}", None, "5865f2", None, None,
@@ -472,6 +476,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     @app_commands.autocomplete(embed_name=saved_embed_autocomplete)
     async def leaveembed(self, ctx: commands.Context, channel: discord.TextChannel, embed_name: str):
+        embed_name = embed_name.strip()
+        if not await database.async_get_custom_embed(ctx.guild.id, embed_name):
+            await ctx.send(view=notice(f"Saved embed {embed_name!r} was not found."), ephemeral=bool(ctx.interaction))
+            return
         await database.async_set_server_message(
             ctx.guild.id, "leave", channel.id, "embed",
             "{embed:" + embed_name + "}", None, "5865f2", None, None,
