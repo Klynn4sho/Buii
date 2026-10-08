@@ -11,6 +11,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from core import database
@@ -27,7 +28,7 @@ class AdminCog(commands.Cog, name="AdminCog"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="help", aliases=["commands", "h"], description="Browse every command by category, with search.")
+    @commands.hybrid_command(name="help", aliases=["commands", "h"], description="Browse every command by category, with search.", with_app_command=False)
     async def help_command(self, ctx: commands.Context):
         try:
             if ctx.interaction and not ctx.interaction.response.is_done():
@@ -66,6 +67,25 @@ class AdminCog(commands.Cog, name="AdminCog"):
                         await ctx.send(view=message)
                 except Exception:
                     logger.debug("Non-fatal exception suppressed", exc_info=True)
+
+    @app_commands.command(name="help", description="Browse every command by category, with search.")
+    async def slash_help(self, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer()
+            prefix = await database.async_get_prefix(interaction.guild.id) if interaction.guild else DEFAULT_PREFIX
+            view = HelpView(self.bot, interaction.user, prefix)
+            view.sent_message = await interaction.followup.send(view=view, wait=True)
+        except Exception:
+            logger.exception("[help] slash operation failed")
+            try:
+                message = notice("❌ Couldn't open the help menu — try again in a moment.")
+                if interaction.response.is_done():
+                    await interaction.followup.send(view=message, ephemeral=True)
+                else:
+                    await interaction.response.send_message(view=message, ephemeral=True)
+            except Exception:
+                logger.debug("Non-fatal exception suppressed", exc_info=True)
+
 
     @commands.hybrid_command(
         name="diagnostics", aliases=["diag"],
