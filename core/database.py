@@ -185,6 +185,15 @@ def _raw_init_db():
                 PRIMARY KEY (guild_id, user_id)
             );
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS booster_role_assignments (
+                guild_id BIGINT NOT NULL,
+                user_id BIGINT NOT NULL,
+                role_id BIGINT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, user_id)
+            );
+        """)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS config (
                 guild_id TEXT PRIMARY KEY,
@@ -473,6 +482,86 @@ def _raw_set_booster_count(guild_id, user_id, boost_count):
 
 async def async_set_booster_count(guild_id, user_id, boost_count):
     await asyncio.to_thread(_raw_set_booster_count, guild_id, user_id, boost_count)
+
+
+def _raw_get_booster_role_assignment(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT guild_id, user_id, role_id
+            FROM booster_role_assignments
+            WHERE guild_id = %s AND user_id = %s
+        """, (guild_id, user_id))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_booster_role_assignment(guild_id, user_id):
+    return await asyncio.to_thread(_raw_get_booster_role_assignment, guild_id, user_id)
+
+
+def _raw_set_booster_role_assignment(guild_id, user_id, role_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO booster_role_assignments (guild_id, user_id, role_id, updated_at)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (guild_id, user_id) DO UPDATE SET
+                role_id = EXCLUDED.role_id,
+                updated_at = NOW()
+        """, (guild_id, user_id, role_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_booster_role_assignment(guild_id, user_id, role_id):
+    await asyncio.to_thread(_raw_set_booster_role_assignment, guild_id, user_id, role_id)
+
+
+def _raw_delete_booster_role_assignment(guild_id, user_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            DELETE FROM booster_role_assignments
+            WHERE guild_id = %s AND user_id = %s
+        """, (guild_id, user_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_delete_booster_role_assignment(guild_id, user_id):
+    await asyncio.to_thread(_raw_delete_booster_role_assignment, guild_id, user_id)
+
+
+def _raw_get_booster_role_assignments(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT guild_id, user_id, role_id
+            FROM booster_role_assignments
+            WHERE guild_id = %s
+            ORDER BY user_id
+        """, (guild_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_booster_role_assignments(guild_id):
+    return await asyncio.to_thread(_raw_get_booster_role_assignments, guild_id)
 
 
 async def init_music_db():
