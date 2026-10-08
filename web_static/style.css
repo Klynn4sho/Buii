@@ -3534,3 +3534,109 @@ select[hidden] {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+
+/* Editor workspace: Discohook-inspired dark editor and preview panels. */
+.automation-grid {
+    row-gap: 24px;
+    column-gap: 18px;
+}
+#page-editors {
+    background: #2b2d31;
+    border: 1px solid #3f4147;
+    border-radius: 14px;
+    padding: 24px;
+}
+#page-editors .page-header {
+    margin-bottom: 20px;
+}
+#page-editors .editor-grid {
+    grid-template-columns: minmax(0, 1.15fr) minmax(360px, .85fr);
+    gap: 24px;
+}
+#page-editors .automation-card {
+    display: block;
+    padding: 24px;
+    border-color: #45474f;
+    background: #313338;
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+}
+#page-editors .automation-icon {
+    display: inline-grid;
+    margin-bottom: 14px;
+    background: #404249;
+    color: #b5bac1;
+}
+#page-editors .automation-heading h2 {
+    font-size: 18px;
+    color: #f2f3f5;
+}
+#page-editors .automation-status {
+    background: #404249;
+    color: #b5bac1;
+}
+#page-editors .automation-content p {
+    font-size: 13px;
+    line-height: 1.5;
+}
+#page-editors input,
+#page-editors textarea,
+#page-editors select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #1e1f22;
+    border-radius: 4px;
+    background: #1e1f22;
+    color: #f2f3f5;
+    padding: 11px 12px;
+    font-size: 14px;
+}
+#page-editors input::placeholder,
+#page-editors textarea::placeholder {
+    color: #949ba4;
+}
+#page-editors .config-field {
+    gap: 10px;
+    margin: 10px 0;
+}
+#page-editors #studioEmbedPreview {
+    min-height: 190px;
+    margin-top: 18px;
+    padding: 20px;
+    border: 1px solid #4f545c;
+    border-left: 4px solid #5865f2;
+    border-radius: 8px;
+    background: #2b2d31;
+    color: #f2f3f5;
+}
+#page-editors #studioEmbedPreview h3 {
+    margin: 0 0 12px;
+    font-size: 18px;
+}
+#page-editors #studioEmbedPreview p {
+    margin: 0 0 14px;
+    color: #dbdee1;
+    font-size: 14px;
+}
+#page-editors #studioComponentPreview {
+    min-height: 190px;
+    margin-top: 14px;
+    padding: 16px;
+    border: 1px solid #4f545c;
+    border-radius: 8px;
+    background: #1e1f22;
+    color: #dbdee1;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    white-space: pre-wrap;
+}
+#page-editors .small-button {
+    margin-top: 12px;
+}
+@media (max-width: 900px) {
+    #page-editors .editor-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
