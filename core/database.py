@@ -191,6 +191,39 @@ def _raw_init_db():
             );
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS server_messages (
+                guild_id BIGINT NOT NULL,
+                event TEXT NOT NULL CHECK (event IN ('welcome', 'leave')),
+                channel_id BIGINT,
+                mode TEXT NOT NULL DEFAULT 'text',
+                content TEXT,
+                title TEXT,
+                color TEXT,
+                footer TEXT,
+                components TEXT,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, event)
+            );
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS moderation_actions (
+                id BIGSERIAL PRIMARY KEY,
+                guild_id BIGINT NOT NULL,
+                target_user_id BIGINT NOT NULL,
+                target_name TEXT,
+                moderator_user_id BIGINT NOT NULL,
+                moderator_name TEXT,
+                action TEXT NOT NULL,
+                reason TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS moderation_actions_lookup_idx
+            ON moderation_actions (guild_id, target_user_id, moderator_user_id, action, created_at DESC);
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS booster_role_config (
                 guild_id BIGINT PRIMARY KEY,
                 one_role_id BIGINT,
@@ -657,6 +690,134 @@ def _raw_set_sticky_slot_channel(guild_id, slot, channel_id):
 
 async def async_set_sticky_slot_channel(guild_id, slot, channel_id):
     await asyncio.to_thread(_raw_set_sticky_slot_channel, guild_id, slot, channel_id)
+
+
+
+def _raw_get_server_message(guild_id, event):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT *
+            FROM server_messages
+            WHERE guild_id = %s AND event = %s AND enabled = TRUE
+        """, (guild_id, event))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_server_message(guild_id, event):
+    return await asyncio.to_thread(_raw_get_server_message, guild_id, event)
+
+
+def _raw_set_server_message(guild_id, event, channel_id, mode, content, title, color, footer, components):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO server_messages
+                (guild_id, event, channel_id, mode, content, title, color, footer, components, enabled, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
+            ON CONFLICT (guild_id, event) DO UPDATE SET
+                channel_id = EXCLUDED.channel_id,
+                mode = EXCLUDED.mode,
+                content = EXCLUDED.content,
+                title = EXCLUDED.title,
+                color = EXCLUDED.color,
+                footer = EXCLUDED.footer,
+                components = EXCLUDED.components,
+                enabled = TRUE,
+                updated_at = NOW()
+        """, (guild_id, event, channel_id, mode, content, title, color, footer, components))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_server_message(guild_id, event, channel_id, mode="text", content=None, title=None, color=None, footer=None, components=None):
+    await asyncio.to_thread(
+        _raw_set_server_message, guild_id, event, channel_id, mode,
+        content, title, color, footer, components
+    )
+
+
+def _raw_clear_server_message(guild_id, event):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE server_messages SET enabled = FALSE, updated_at = NOW()
+            WHERE guild_id = %s AND event = %s
+        """, (guild_id, event))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_clear_server_message(guild_id, event):
+    await asyncio.to_thread(_raw_clear_server_message, guild_id, event)
+
+
+def _raw_save_moderation_action(guild_id, target_user_id, target_name, moderator_user_id, moderator_name, action, reason=None):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO moderation_actions
+                (guild_id, target_user_id, target_name, moderator_user_id, moderator_name, action, reason)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (guild_id, target_user_id, target_name, moderator_user_id, moderator_name, action, reason))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_save_moderation_action(guild_id, target_user_id, target_name, moderator_user_id, moderator_name, action, reason=None):
+    await asyncio.to_thread(
+        _raw_save_moderation_action, guild_id, target_user_id, target_name,
+        moderator_user_id, moderator_name, action, reason
+    )
+
+
+def _raw_get_moderation_actions(guild_id, target_user_id=None, moderator_user_id=None, action=None, limit=50):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        clauses = ["guild_id = %s"]
+        params = [guild_id]
+        if target_user_id is not None:
+            clauses.append("target_user_id = %s")
+            params.append(target_user_id)
+        if moderator_user_id is not None:
+            clauses.append("moderator_user_id = %s")
+            params.append(moderator_user_id)
+        if action:
+            clauses.append("action = %s")
+            params.append(action)
+        params.append(max(1, min(int(limit), 100)))
+        cursor.execute(
+            "SELECT * FROM moderation_actions WHERE " + " AND ".join(clauses) +
+            " ORDER BY created_at DESC LIMIT %s",
+            tuple(params)
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_moderation_actions(guild_id, target_user_id=None, moderator_user_id=None, action=None, limit=50):
+    return await asyncio.to_thread(
+        _raw_get_moderation_actions, guild_id, target_user_id,
+        moderator_user_id, action, limit
+    )
 
 
 
