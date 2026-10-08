@@ -70,17 +70,23 @@ class HelpEntry:
 
 
 def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
-    """Merges prefix commands and slash-tree commands by name into one
-    entry each, grouped by category key."""
+    """Merge prefix and slash commands, including every nested group command."""
     cog_to_key = {c.cog: c.key for c in CATEGORIES}
     cog_to_key["ServerFeaturesCog"] = "server"
     entries: dict[str, HelpEntry] = {}
 
-    for cmd in bot.commands:
-        if cmd.hidden or (cmd.name in PLAYLIST_SYNC_COMMANDS and not getattr(bot, "spotify_premium", False)):
+    def is_hidden_playlist(name: str) -> bool:
+        return name.rsplit(" ", 1)[-1] in PLAYLIST_SYNC_COMMANDS
+
+    for cmd in bot.walk_commands():
+        qualified_name = getattr(cmd, "qualified_name", cmd.name)
+        if cmd.hidden or (
+            is_hidden_playlist(qualified_name)
+            and not getattr(bot, "spotify_premium", False)
+        ):
             continue
-        entries[cmd.name] = HelpEntry(
-            name=cmd.name,
+        entries[qualified_name] = HelpEntry(
+            name=qualified_name,
             description=cmd.description or cmd.short_doc or "No description.",
             category=cog_to_key.get(cmd.cog_name, OTHER.key),
             usage=cmd.signature or "",
@@ -89,10 +95,21 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
             slash=isinstance(cmd, commands.HybridCommand),
         )
 
-    for app_cmd in bot.tree.get_commands():
-        if app_cmd.name in PLAYLIST_SYNC_COMMANDS and not getattr(bot, "spotify_premium", False):
+    def walk_app_commands(commands_list):
+        for app_cmd in commands_list:
+            yield app_cmd
+            children = getattr(app_cmd, "commands", None)
+            if children:
+                yield from walk_app_commands(children)
+
+    for app_cmd in walk_app_commands(bot.tree.get_commands()):
+        qualified_name = getattr(app_cmd, "qualified_name", app_cmd.name)
+        if (
+            is_hidden_playlist(qualified_name)
+            and not getattr(bot, "spotify_premium", False)
+        ):
             continue
-        existing = entries.get(app_cmd.name)
+        existing = entries.get(qualified_name)
         if existing:
             existing.slash = True
             continue
@@ -101,8 +118,8 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
             f"<{p.name}>" if p.required else f"[{p.name}]"
             for p in getattr(app_cmd, "parameters", [])
         )
-        entries[app_cmd.name] = HelpEntry(
-            name=app_cmd.name,
+        entries[qualified_name] = HelpEntry(
+            name=qualified_name,
             description=getattr(app_cmd, "description", None) or "No description.",
             category=cog_to_key.get(binding.qualified_name if binding else None, OTHER.key),
             usage=params,
@@ -114,7 +131,6 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
     for entry in sorted(entries.values(), key=lambda e: e.name):
         grouped.setdefault(entry.category, []).append(entry)
     return grouped
-
 
 def search_entries(catalog: dict[str, list[HelpEntry]], query: str) -> list[HelpEntry]:
     q = query.strip().lstrip("/").lower()
