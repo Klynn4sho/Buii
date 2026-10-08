@@ -43,7 +43,16 @@ def get_db_conn():
 def release_db_conn(conn):
     if db_pool is None or conn is None:
         return
-    db_pool.putconn(conn, close=bool(conn.closed))
+    close = bool(conn.closed)
+    if not close:
+        try:
+            # A read-only query can still leave an open transaction. Reset it
+            # before another request receives this pooled connection.
+            conn.rollback()
+        except psycopg2.Error:
+            logger.exception("Discarding a broken PostgreSQL connection")
+            close = True
+    db_pool.putconn(conn, close=close)
 
 
 def close_db_pool():
