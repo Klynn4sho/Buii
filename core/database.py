@@ -191,6 +191,25 @@ def _raw_init_db():
             );
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS custom_embeds (
+                guild_id BIGINT NOT NULL,
+                name TEXT NOT NULL,
+                title TEXT,
+                description TEXT,
+                color TEXT,
+                url TEXT,
+                image_url TEXT,
+                thumbnail_url TEXT,
+                footer TEXT,
+                footer_icon_url TEXT,
+                author_name TEXT,
+                author_icon_url TEXT,
+                use_timestamp BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, name)
+            );
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS server_messages (
                 guild_id BIGINT NOT NULL,
                 event TEXT NOT NULL CHECK (event IN ('welcome', 'leave')),
@@ -690,6 +709,115 @@ def _raw_set_sticky_slot_channel(guild_id, slot, channel_id):
 
 async def async_set_sticky_slot_channel(guild_id, slot, channel_id):
     await asyncio.to_thread(_raw_set_sticky_slot_channel, guild_id, slot, channel_id)
+
+
+
+def _raw_get_custom_embed(guild_id, name):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT * FROM custom_embeds
+            WHERE guild_id = %s AND name = %s
+        """, (guild_id, name))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_custom_embed(guild_id, name):
+    return await asyncio.to_thread(_raw_get_custom_embed, guild_id, name)
+
+
+def _raw_list_custom_embeds(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT * FROM custom_embeds
+            WHERE guild_id = %s
+            ORDER BY name
+        """, (guild_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        release_db_conn(conn)
+
+
+async def async_list_custom_embeds(guild_id):
+    return await asyncio.to_thread(_raw_list_custom_embeds, guild_id)
+
+
+def _raw_create_custom_embed(guild_id, name):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO custom_embeds (guild_id, name)
+            VALUES (%s, %s)
+            ON CONFLICT (guild_id, name) DO NOTHING
+        """, (guild_id, name))
+        created = cursor.rowcount == 1
+        conn.commit()
+        cursor.close()
+        return created
+    finally:
+        release_db_conn(conn)
+
+
+async def async_create_custom_embed(guild_id, name):
+    return await asyncio.to_thread(_raw_create_custom_embed, guild_id, name)
+
+
+def _raw_update_custom_embed(guild_id, name, field, value):
+    allowed = {
+        "title", "description", "color", "url", "image_url",
+        "thumbnail_url", "footer", "footer_icon_url", "author_name",
+        "author_icon_url", "use_timestamp",
+    }
+    if field not in allowed:
+        raise ValueError("Unsupported embed field.")
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE custom_embeds SET " + field + " = %s, updated_at = NOW() "
+            "WHERE guild_id = %s AND name = %s",
+            (value, guild_id, name)
+        )
+        updated = cursor.rowcount == 1
+        conn.commit()
+        cursor.close()
+        return updated
+    finally:
+        release_db_conn(conn)
+
+
+async def async_update_custom_embed(guild_id, name, field, value):
+    return await asyncio.to_thread(_raw_update_custom_embed, guild_id, name, field, value)
+
+
+def _raw_delete_custom_embed(guild_id, name):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            DELETE FROM custom_embeds
+            WHERE guild_id = %s AND name = %s
+        """, (guild_id, name))
+        deleted = cursor.rowcount == 1
+        conn.commit()
+        cursor.close()
+        return deleted
+    finally:
+        release_db_conn(conn)
+
+
+async def async_delete_custom_embed(guild_id, name):
+    return await asyncio.to_thread(_raw_delete_custom_embed, guild_id, name)
 
 
 
