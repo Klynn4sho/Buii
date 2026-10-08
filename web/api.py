@@ -562,21 +562,22 @@ def patch_features(guild_id):
     try:
         if not isinstance(body, dict):
             raise ValueError("Request body must be an object.")
-        channel_ids = []
+        requested_ids = []
         for message in body.get("messages", {}).values():
             if isinstance(message, dict) and message.get("channel_id"):
-                channel_ids.append(("channel_id", message["channel_id"]))
+                requested_ids.append(("channel_id", message["channel_id"]))
         for channel_id in body.get("sticky_channels", {}).values():
-            channel_ids.append(("channel_id", channel_id))
+            if channel_id:
+                requested_ids.append(("channel_id", channel_id))
         booster = body.get("booster") or {}
         for field in ("one_anchor_role_id", "two_anchor_role_id"):
             if booster.get(field):
-                channel_ids.append(("role_id", booster[field]))
-        ids = {field: _parse_optional_snowflake(value, field) for field, value in channel_ids}
-        if ids:
+                requested_ids.append(("role_id", booster[field]))
+        for field, value in requested_ids:
+            parsed = _parse_optional_snowflake(value, field)
             ok, error = bridge.run_on_bot(
                 current_app.bot, bridge.validate_guild_config_ids, gid,
-                {field: value for field, value in channel_ids}
+                {field: parsed}
             )
             if not ok:
                 return jsonify({"error": error}), 400
@@ -592,7 +593,9 @@ def patch_features(guild_id):
             if mode not in {"text", "embed", "component"}:
                 raise ValueError("Message mode must be text, embed, component, or off.")
             database._raw_set_server_message(
-                gid, event, ids.get("channel_id") if message.get("channel_id") else None,
+                gid, event,
+                _parse_optional_snowflake(message.get("channel_id"), "channel_id")
+                if message.get("channel_id") else None,
                 mode, str(message.get("content", ""))[:4000],
                 str(message.get("title", ""))[:256],
                 str(message.get("color", "5865f2")).lstrip("#")[:6],
@@ -603,7 +606,9 @@ def patch_features(guild_id):
             slot_number = int(slot)
             if not 1 <= slot_number <= 5:
                 raise ValueError("Sticky slots must be between 1 and 5.")
-            database._raw_set_sticky_slot_channel(gid, slot_number, ids.get("channel_id"))
+            database._raw_set_sticky_slot_channel(
+                gid, slot_number, _parse_optional_snowflake(channel_id, "channel_id")
+            )
 
         if booster:
             old = database._raw_get_booster_role_config(gid) or {}
