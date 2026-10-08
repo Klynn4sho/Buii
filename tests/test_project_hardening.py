@@ -138,6 +138,19 @@ class ProjectHardeningTests(unittest.TestCase):
         for line in lines:
             self.assertRegex(line, r"^[A-Za-z0-9_.-]+==[^=]+$")
 
+    def test_server_features_are_wired_and_persisted(self):
+        cog = (ROOT / "cogs" / "server_features.py").read_text()
+        main = (ROOT / "main.py").read_text()
+        db = (ROOT / "core" / "database.py").read_text()
+        manifest = (ROOT / "web" / "commands_manifest.py").read_text()
+        self.assertIn('aliases=["sm"]', cog)
+        self.assertIn('aliases=["br"]', cog)
+        self.assertIn("sticky_messages", db)
+        self.assertIn("booster_role_config", db)
+        self.assertIn('"cogs.server_features"', main)
+        self.assertRegex(manifest, r'"name": "stickmessage".*"aliases": \["sm"\]')
+        self.assertRegex(manifest, r'"name": "boosterrole".*"aliases": \["br"\]')
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
