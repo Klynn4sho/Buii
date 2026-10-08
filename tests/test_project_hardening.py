@@ -96,7 +96,7 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("display_name = member.display_name", music)
         self.assertIn("AllowedMentions.none()", music)
         self.assertIn("Posted by **{requester.display_name}**", music)
-        self.assertIn("alert_role.name", growth)
+        self.assertIn("alert_role_mention", growth)
         self.assertIn("AllowedMentions.none()", growth)
 
     def test_recent_joins_are_limited_in_sql(self):
