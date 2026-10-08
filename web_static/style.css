@@ -3662,7 +3662,7 @@ select[hidden] {
     font-weight: 700;
 }
 #page-editors .editor-switch.active {
-    background: #5865f2;
+    background: var(--accent);
     color: #fff;
 }
 #page-editors .editor-panel[hidden] {
@@ -3740,7 +3740,7 @@ select[hidden] {
 #page-editors .studio-discord-preview {
     min-height: 300px;
     padding: 22px;
-    border-left: 4px solid #5865f2;
+    border-left: 4px solid var(--accent);
     border-radius: 8px;
     background: #2b2d31;
     color: #f2f3f5;
@@ -3773,4 +3773,65 @@ select[hidden] {
     #page-editors .editor-preview {
         order: 2;
     }
+}
+
+
+#page-editors .component-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin: 12px 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+#page-editors .component-add {
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 7px 10px;
+    background: var(--surface2);
+    color: var(--text);
+    cursor: pointer;
+}
+#page-editors .component-add:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+#page-editors .component-live-preview {
+    display: grid;
+    gap: 10px;
+    min-height: 130px;
+    margin-bottom: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface2);
+}
+#page-editors .component-live-preview p {
+    margin: 0;
+    color: var(--text);
+}
+#page-editors .component-live-preview hr {
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+#page-editors .component-live-preview button {
+    width: max-content;
+    border: 0;
+    border-radius: 4px;
+    padding: 8px 14px;
+    background: var(--accent);
+    color: var(--ink);
+    font-weight: 700;
+}
+#page-editors .component-preview-section,
+#page-editors .component-preview-container {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--text);
+}
+#page-editors .component-preview-container {
+    border-left: 3px solid var(--accent);
 }
