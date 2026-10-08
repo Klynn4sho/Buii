@@ -193,8 +193,11 @@ class BuiiBot(commands.Bot):
         try:
             synced = await self.tree.sync()
             logger.info("Synced %d slash command(s).", len(synced))
-        except Exception:
+        except Exception as error:
             logger.exception("Failed to sync slash commands")
+            raise RuntimeError(
+                "Discord slash-command sync failed; refusing to run with stale commands"
+            ) from error
 
     async def close(self):
         # async with bot (in run_bot) calls this on every exit path — clean
