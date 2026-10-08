@@ -232,6 +232,16 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn('editor-component-panel', js)
         self.assertIn(".editor-split", css)
 
+    def test_component_editor_offers_common_components_and_theme_accent(self):
+        html = (ROOT / "web_static" / "index.html").read_text()
+        css = (ROOT / "web_static" / "style.css").read_text()
+        js = (ROOT / "web_static" / "js" / "app.js").read_text()
+        for item in ("text", "separator", "button", "section", "container"):
+            self.assertIn(f'data-component-add="{item}"', html)
+        self.assertIn("background: var(--accent)", css)
+        self.assertIn("function addStudioComponent(type)", js)
+        self.assertIn("component-live-preview", html)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
