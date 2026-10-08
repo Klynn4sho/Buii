@@ -580,6 +580,66 @@ async function loadConfig(guildId) {
   } catch (e) { showLoadError(e); }
 }
 
+async function loadFeatures(guildId) {
+  if (!guildId) return;
+  try {
+    const d = await (await apiFetch("/api/guilds/" + guildId + "/features")).json();
+    const config = await (await apiFetch("/api/guilds/" + guildId + "/config")).json();
+    const fill = (id, options, value) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.replaceChildren();
+      for (const item of options || []) {
+        const option = document.createElement("option");
+        option.value = item.id; option.textContent = item.name;
+        if (value && String(value) === String(item.id)) option.selected = true;
+        el.appendChild(option);
+      }
+    };
+    const welcome = d.messages?.welcome || {};
+    const leave = d.messages?.leave || {};
+    for (const [key, value] of [["Welcome", welcome], ["Leave", leave]]) {
+      document.getElementById("feature" + key + "Mode").value = value.mode || "off";
+      document.getElementById("feature" + key + "Content").value = value.content || "";
+      document.getElementById("feature" + key + "Title").value = value.title || "";
+      document.getElementById("feature" + key + "Color").value = value.color ? "#" + value.color : "#5865f2";
+      document.getElementById("feature" + key + "Footer").value = value.footer || "";
+      fill("feature" + key + "Channel", config.channels, value.channel_id);
+    }
+    fill("featureOneAnchor", config.roles, d.booster?.one_anchor_role_id);
+    fill("featureTwoAnchor", config.roles, d.booster?.two_anchor_role_id);
+    const holder = document.getElementById("featureStickyChannels");
+    holder.replaceChildren();
+    for (let slot = 1; slot <= 5; slot++) {
+      const row = document.createElement("div");
+      row.className = "config-field";
+      const label = document.createElement("span");
+      label.textContent = "Slot " + slot;
+      const select = document.createElement("select");
+      select.id = "featureSticky" + slot;
+      select.dataset.slot = String(slot);
+      for (const channel of config.channels || []) {
+        const option = document.createElement("option");
+        option.value = channel.id; option.textContent = "#" + channel.name;
+        if (String(d.sticky_channels?.[String(slot)] || "") === String(channel.id)) option.selected = true;
+        row.append(label, select); select.appendChild(option);
+      }
+      holder.appendChild(row);
+    }
+  } catch (e) { showLoadError(e); }
+}
+
+async function saveFeatures(payload) {
+  if (!currentGuildId) return;
+  try {
+    await apiFetch("/api/guilds/" + currentGuildId + "/features", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    toast("Feature settings saved");
+    await loadFeatures(currentGuildId);
+  } catch (e) { showLoadError(e); }
+}
+
 async function saveConfigField(field, value) {
   if (!currentGuildId) return;
   try {
@@ -767,13 +827,40 @@ document.getElementById("refreshDashboardButton").addEventListener("click", asyn
   if (!currentGuildId) return;
   const button = document.getElementById("refreshDashboardButton");
   button.disabled = true;
-  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadAnalytics(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId)]);
+  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadAnalytics(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId), loadFeatures(currentGuildId)]);
   button.disabled = false;
   toast("Dashboard refreshed just now");
 });
 document.getElementById("commandSearch").addEventListener("input", filterCommands);
 document.getElementById("commandCategory").addEventListener("change", filterCommands);
 document.getElementById("growthPeriod").addEventListener("change", () => loadGrowthChart(currentGuildId));
+
+document.querySelectorAll("[data-save-feature]").forEach(button => {
+  button.addEventListener("click", () => {
+    const key = button.dataset.saveFeature;
+    const prefix = key === "welcome" ? "featureWelcome" : "featureLeave";
+    const message = {
+      mode: document.getElementById(prefix + "Mode").value,
+      channel_id: valueOrNull(prefix + "Channel"),
+      content: document.getElementById(prefix + "Content").value,
+      title: document.getElementById(prefix + "Title").value,
+      color: document.getElementById(prefix + "Color").value,
+      footer: document.getElementById(prefix + "Footer").value,
+    };
+    saveFeatures({ messages: { [key]: message } });
+  });
+});
+document.getElementById("saveBoosterAnchors")?.addEventListener("click", () => {
+  saveFeatures({ booster: {
+    one_anchor_role_id: valueOrNull("featureOneAnchor"),
+    two_anchor_role_id: valueOrNull("featureTwoAnchor"),
+  }});
+});
+document.getElementById("saveStickyChannels")?.addEventListener("click", () => {
+  const sticky_channels = {};
+  for (let slot = 1; slot <= 5; slot++) sticky_channels[String(slot)] = valueOrNull("featureSticky" + slot);
+  saveFeatures({ sticky_channels });
+});
 
 document.querySelectorAll("[data-save-field]").forEach(button => {
   button.addEventListener("click", () => {
