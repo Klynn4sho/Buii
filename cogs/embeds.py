@@ -1,4 +1,5 @@
 """Reusable named embeds."""
+import logging
 import re
 import discord
 from discord import app_commands
@@ -9,25 +10,34 @@ from core.components import SimpleLayout, notice
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 URL_RE = re.compile(r"^https?://", re.I)
+logger = logging.getLogger(__name__)
+_embed_name_cache = {}
 
 
 async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
-    """Return the guild's saved embeds for Discord's name suggestions.
-
-    Autocomplete callbacks run independently from the command handler, so
-    keep the response limited to valid, user-facing names and never let a
-    malformed database row prevent Discord from showing the suggestions.
-    """
+    """Return saved embed names without allowing lookup failures to break Discord."""
     if not interaction.guild:
         return []
-    rows = await database.async_list_custom_embeds(interaction.guild.id)
+    guild_id = interaction.guild.id
+    try:
+        rows = await database.async_list_custom_embeds(guild_id)
+        names = []
+        for row in rows:
+            raw_name = row.get("name") if hasattr(row, "get") else row[0]
+            name = str(raw_name or "").strip()
+            if name and NAME_RE.fullmatch(name):
+                names.append(name)
+        _embed_name_cache[guild_id] = names
+    except Exception:
+        logger.exception("Embed autocomplete lookup failed for guild %s", guild_id)
+        names = _embed_name_cache.get(guild_id, [])
+
     query = (current or "").strip().casefold()
-    choices = []
-    for row in rows:
-        name = str(row.get("name") or "").strip()
-        if name and NAME_RE.fullmatch(name) and (not query or query in name.casefold()):
-            choices.append(app_commands.Choice(name=name, value=name))
-    return choices[:25]
+    return [
+        app_commands.Choice(name=name, value=name)
+        for name in names
+        if not query or query in name.casefold()
+    ][:25]
 
 
 class EmbedsCog(commands.Cog, name="EmbedsCog"):
@@ -303,6 +313,11 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         if not await self._app_begin(interaction):
             return
         rows = await database.async_list_custom_embeds(interaction.guild.id)
+        _embed_name_cache[interaction.guild.id] = [
+            str(row.get("name") or "").strip()
+            for row in rows
+            if row.get("name") and NAME_RE.fullmatch(str(row["name"]).strip())
+        ]
         await self._app_send(
             interaction,
             view=SimpleLayout(
