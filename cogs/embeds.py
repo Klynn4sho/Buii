@@ -1,4 +1,5 @@
 """Reusable named embeds."""
+import asyncio
 import logging
 import re
 import discord
@@ -15,22 +16,29 @@ _embed_name_cache = {}
 
 
 async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
-    """Return saved embed names without allowing lookup failures to break Discord."""
-    if not interaction.guild:
+    """Return saved embed names quickly, falling back to the last good result."""
+    guild_id = interaction.guild_id
+    if not guild_id:
         return []
-    guild_id = interaction.guild.id
+    names = _embed_name_cache.get(guild_id, [])
     try:
-        rows = await database.async_list_custom_embeds(guild_id)
-        names = []
+        rows = await asyncio.wait_for(
+            database.async_list_custom_embeds(guild_id),
+            timeout=1.5,
+        )
+        fresh_names = []
         for row in rows:
             raw_name = row.get("name") if hasattr(row, "get") else row[0]
             name = str(raw_name or "").strip()
-            if name and NAME_RE.fullmatch(name):
-                names.append(name)
-        _embed_name_cache[guild_id] = names
-    except Exception:
-        logger.exception("Embed autocomplete lookup failed for guild %s", guild_id)
-        names = _embed_name_cache.get(guild_id, [])
+            if name and NAME_RE.fullmatch(name) and name not in fresh_names:
+                fresh_names.append(name)
+        names = _embed_name_cache[guild_id] = fresh_names
+    except Exception as error:
+        logger.warning(
+            "Embed autocomplete unavailable for guild %s: %s",
+            guild_id,
+            error,
+        )
 
     query = (current or "").strip().casefold()
     return [
@@ -154,7 +162,13 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
         await database.async_update_custom_embed(ctx.guild.id, row["name"], field, value)
-        await ctx.send(view=notice(f"Updated {row['name']} {field.replace('_url', '')}."), ephemeral=True)
+        updated = await database.async_get_custom_embed(ctx.guild.id, row["name"])
+        await ctx.send(
+            content="Embed updated.",
+            embed=self.make(updated),
+            allowed_mentions=discord.AllowedMentions.none(),
+            ephemeral=bool(ctx.interaction),
+        )
 
     @edit.command(name="title", description="Edit the embed title.")
     @app_commands.autocomplete(name=embed_name_autocomplete)
@@ -282,7 +296,14 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
         await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        await self._app_send(interaction, "Embed updated.", ephemeral=True)
+        updated = await database.async_get_custom_embed(interaction.guild.id, name)
+        await self._app_send(
+            interaction,
+            content="Embed updated.",
+            embed=self.make(updated),
+            allowed_mentions=discord.AllowedMentions.none(),
+            ephemeral=True,
+        )
 
     @slash_embed.command(name="create", description="Create a reusable named embed.")
     async def _app_create(self, interaction: discord.Interaction, name: str):
@@ -422,7 +443,14 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
                 if field == "use_timestamp":
                     value = value.casefold() in {"true", "yes", "on", "1"}
                 await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        await self._app_send(interaction, "Embed updated.", ephemeral=True)
+        updated = await database.async_get_custom_embed(interaction.guild.id, name)
+        await self._app_send(
+            interaction,
+            content="Embed updated.",
+            embed=self.make(updated),
+            allowed_mentions=discord.AllowedMentions.none(),
+            ephemeral=True,
+        )
 
 async def setup(bot):
     await bot.add_cog(EmbedsCog(bot))
