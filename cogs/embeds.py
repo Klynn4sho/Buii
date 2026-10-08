@@ -31,9 +31,9 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         if row.get("thumbnail_url"):
             embed.set_thumbnail(url=row["thumbnail_url"])
         if row.get("footer"):
-            embed.set_footer(text=row["footer"], icon_url=row.get("footer_icon_url") or discord.utils.MISSING)
+            embed.set_footer(text=row["footer"], icon_url=row.get("footer_icon_url")) if row.get("footer_icon_url") else embed.set_footer(text=row["footer"])
         if row.get("author_name"):
-            embed.set_author(name=row["author_name"], icon_url=row.get("author_icon_url") or discord.utils.MISSING)
+            embed.set_author(name=row["author_name"], icon_url=row.get("author_icon_url")) if row.get("author_icon_url") else embed.set_author(name=row["author_name"])
         return embed
 
     async def get_row(self, ctx, name):
