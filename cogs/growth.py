@@ -18,6 +18,7 @@ import logging
 logger = logging.getLogger(__name__)
 import asyncio
 import io
+import json
 import random
 from datetime import datetime, timezone
 
@@ -188,6 +189,71 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             guild_cache.pop(invite.code, None)
 
     @commands.Cog.listener()
+    def _message_text(self, value, member):
+        return (value or "").replace("{user}", member.display_name).replace(
+            "{user.mention}", member.mention
+        ).replace("{server}", member.guild.name).replace(
+            "{member_count}", str(member.guild.member_count or 0)
+        )
+
+    async def _send_configured_message(self, config, member, event):
+        channel = member.guild.get_channel(int(config["channel_id"])) if config.get("channel_id") else None
+        if not isinstance(channel, discord.TextChannel):
+            return False
+        content = self._message_text(config.get("content"), member)
+        mode = (config.get("mode") or "text").casefold()
+        if mode == "embed":
+            embed = discord.Embed(
+                title=self._message_text(config.get("title"), member) or None,
+                description=content or None,
+                color=discord.Color(int((config.get("color") or "5865f2").lstrip("#"), 16)),
+            )
+            footer = self._message_text(config.get("footer"), member)
+            if footer:
+                embed.set_footer(text=footer)
+            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=True))
+        elif mode == "component":
+            title = self._message_text(config.get("title"), member)
+            await channel.send(
+                view=SimpleLayout((f"## {title}\n" if title else "") + content),
+                allowed_mentions=discord.AllowedMentions(users=True),
+            )
+        else:
+            await channel.send(content=content, allowed_mentions=discord.AllowedMentions(users=True))
+        return True
+
+    async def _configure_server_message(self, ctx, event, mode, channel, payload):
+        mode = mode.casefold()
+        if mode == "off":
+            await database.async_clear_server_message(ctx.guild.id, event)
+            await ctx.send(view=notice(f"{event.title()} message disabled."), ephemeral=bool(ctx.interaction))
+            return
+        if mode not in {"text", "embed", "component"} or channel is None:
+            await ctx.send(view=notice(
+                f"Use {event} text|embed|component #channel content, or {event} off."
+            ), ephemeral=bool(ctx.interaction))
+            return
+        parts = [part.strip() for part in payload.split("|")]
+        content = parts[0] if parts else ""
+        title = parts[1] if len(parts) > 1 else None
+        color = parts[2].lstrip("#") if len(parts) > 2 and parts[2] else "5865f2"
+        footer = parts[3] if len(parts) > 3 else None
+        if len(content) > 4000 or len(color) != 6:
+            await ctx.send(view=notice("Message content must be under 4000 characters and color must be a six-digit hex value."), ephemeral=bool(ctx.interaction))
+            return
+        try:
+            int(color, 16)
+        except ValueError:
+            await ctx.send(view=notice("Color must be a six-digit hex value such as #5865f2."), ephemeral=True)
+            return
+        await database.async_set_server_message(
+            ctx.guild.id, event, channel.id, mode, content, title, color, footer, None
+        )
+        await ctx.send(view=notice(
+            f"{event.title()} message saved as {mode} in {channel.mention}. "
+            "Placeholders: {user}, {user.mention}, {server}, {member_count}."
+        ), ephemeral=bool(ctx.interaction))
+
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
         await self.snapshot_member(member)
@@ -197,6 +263,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             welcome_channel = guild.get_channel(log_channel_id)
         else:
             welcome_channel = discord.utils.get(guild.text_channels, name="welcome")
+
+        configured_message = await database.async_get_server_message(guild.id, "welcome")
+        if configured_message and await self._send_configured_message(configured_message, member, "welcome"):
+            return
 
         if not welcome_channel:
             return
@@ -297,10 +367,26 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     async def on_member_remove(self, member: discord.Member):
         await self.snapshot_member(member, is_member=False)
         await database.async_save_leave(member.guild.id, member.id)
+        configured_message = await database.async_get_server_message(member.guild.id, "leave")
+        if configured_message:
+            try:
+                await self._send_configured_message(configured_message, member, "leave")
+            except discord.HTTPException:
+                logger.exception("Configured leave message failed")
 
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
+    @commands.hybrid_command(name="welcome", description="Configure the server welcome message as text, embed, or component.")
+    @has_mod_permission()
+    async def welcome(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
+        await self._configure_server_message(ctx, "welcome", mode, channel, payload)
+
+    @commands.hybrid_command(name="leave", aliases=["goodbye"], description="Configure the server leave message as text, embed, or component.")
+    @has_mod_permission()
+    async def leave(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
+        await self._configure_server_message(ctx, "leave", mode, channel, payload)
+
     @commands.hybrid_command(name="testjoin", aliases=["tj"], description="Simulate a member join event to test and preview the join alert layout.")
     @has_mod_permission()
     async def testjoin(self, ctx: commands.Context, account_age_days: int = 2):
