@@ -967,6 +967,18 @@ document.getElementById("studioEmbedSave")?.addEventListener("click", saveStudio
 document.getElementById("studioEmbedDelete")?.addEventListener("click", deleteStudioEmbed);
 document.getElementById("studioComponentDefinition")?.addEventListener("input", renderStudioComponent);
 document.getElementById("studioComponentSave")?.addEventListener("click", saveStudioComponent);
+document.querySelectorAll("[data-editor-mode]").forEach(button => {
+  button.addEventListener("click", () => {
+    const mode = button.dataset.editorMode;
+    document.querySelectorAll("[data-editor-mode]").forEach(item => {
+      const active = item === button;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", String(active));
+    });
+    document.getElementById("editor-embed-panel").hidden = mode !== "embed";
+    document.getElementById("editor-component-panel").hidden = mode !== "component";
+  });
+});
 
 
 
