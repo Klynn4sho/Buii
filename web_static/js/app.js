@@ -764,8 +764,14 @@ function renderStudioComponent() {
       }
     }
   } catch (e) {
-    output.textContent = "Invalid JSON: " + e.message;
-    if (visual) visual.textContent = "Fix the JSON to see a preview.";
+    output.textContent = "Invalid JSON — use an object with an items array.";
+    if (visual) {
+      visual.replaceChildren();
+      const error = document.createElement("p");
+      error.className = "component-preview-error";
+      error.textContent = "Fix the JSON on the left to restore the live preview.";
+      visual.appendChild(error);
+    }
   }
 }
 
