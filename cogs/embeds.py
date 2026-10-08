@@ -302,6 +302,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         )
 
     @slash_embed.command(name="show", description="Preview a reusable embed.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_show(self, interaction: discord.Interaction, name: str):
         if not await self._app_begin(interaction, ephemeral=False):
             return
@@ -316,6 +317,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         )
 
     @slash_embed.command(name="delete", description="Delete a reusable embed.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_delete(self, interaction: discord.Interaction, name: str):
         if not await self._app_begin(interaction):
             return
@@ -328,38 +330,47 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         await self._app_update(interaction, name, field, value)
 
     @slash_edit.command(name="title", description="Edit title.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_title(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "title")
 
     @slash_edit.command(name="description", description="Edit description.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_description(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "description")
 
     @slash_edit.command(name="color", description="Edit color.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_color(self, interaction: discord.Interaction, name: str, value: str):
         await self._app_edit_simple(interaction, name, value, "color")
 
     @slash_edit.command(name="image", description="Edit image URL.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_image(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "image_url")
 
     @slash_edit.command(name="thumbnail", description="Edit thumbnail URL.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_thumbnail(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "thumbnail_url")
 
     @slash_edit.command(name="footer", description="Edit footer.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_footer(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "footer")
 
     @slash_edit.command(name="author", description="Edit author.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_author(self, interaction: discord.Interaction, name: str, value: str = "off"):
         await self._app_edit_simple(interaction, name, value, "author_name")
 
     @slash_edit.command(name="timestamp", description="Toggle timestamp.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_timestamp(self, interaction: discord.Interaction, name: str, enabled: bool):
         await self._app_update(interaction, name, "use_timestamp", enabled)
 
     @slash_edit.command(name="all", description="Edit using key=value pairs separated by |.")
+    @app_commands.autocomplete(name=embed_name_autocomplete)
     async def _app_edit_all(self, interaction: discord.Interaction, name: str, values: str):
         if not await self._app_begin(interaction):
             return
