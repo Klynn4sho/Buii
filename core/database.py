@@ -163,6 +163,25 @@ def _raw_init_db():
             );
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sticky_message_slots (
+                guild_id BIGINT NOT NULL,
+                channel_id BIGINT NOT NULL,
+                slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 5),
+                content TEXT NOT NULL,
+                message_id BIGINT,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, channel_id, slot)
+            );
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sticky_channel_config (
+                guild_id BIGINT PRIMARY KEY,
+                channel_id BIGINT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS booster_role_config (
                 guild_id BIGINT PRIMARY KEY,
                 one_role_id BIGINT,
@@ -482,6 +501,112 @@ def _raw_set_booster_count(guild_id, user_id, boost_count):
 
 async def async_set_booster_count(guild_id, user_id, boost_count):
     await asyncio.to_thread(_raw_set_booster_count, guild_id, user_id, boost_count)
+
+
+def _raw_get_sticky_slot(guild_id, channel_id, slot):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute("""
+            SELECT guild_id, channel_id, slot, content, message_id, enabled
+            FROM sticky_message_slots
+            WHERE guild_id = %s AND channel_id = %s AND slot = %s AND enabled = TRUE
+        """, (guild_id, channel_id, slot))
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_sticky_slot(guild_id, channel_id, slot):
+    return await asyncio.to_thread(_raw_get_sticky_slot, guild_id, channel_id, slot)
+
+
+def _raw_set_sticky_slot(guild_id, channel_id, slot, content, message_id=None):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO sticky_message_slots
+                (guild_id, channel_id, slot, content, message_id, enabled, updated_at)
+            VALUES (%s, %s, %s, %s, %s, TRUE, NOW())
+            ON CONFLICT (guild_id, channel_id, slot) DO UPDATE SET
+                content = EXCLUDED.content,
+                message_id = EXCLUDED.message_id,
+                enabled = TRUE,
+                updated_at = NOW()
+        """, (guild_id, channel_id, slot, content, message_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_sticky_slot(guild_id, channel_id, slot, content, message_id=None):
+    await asyncio.to_thread(
+        _raw_set_sticky_slot, guild_id, channel_id, slot, content, message_id
+    )
+
+
+def _raw_clear_sticky_slot(guild_id, channel_id, slot):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            DELETE FROM sticky_message_slots
+            WHERE guild_id = %s AND channel_id = %s AND slot = %s
+        """, (guild_id, channel_id, slot))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_clear_sticky_slot(guild_id, channel_id, slot):
+    await asyncio.to_thread(_raw_clear_sticky_slot, guild_id, channel_id, slot)
+
+
+def _raw_get_sticky_channel(guild_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT channel_id
+            FROM sticky_channel_config
+            WHERE guild_id = %s
+        """, (guild_id,))
+        row = cursor.fetchone()
+        cursor.close()
+        return int(row[0]) if row else None
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_sticky_channel(guild_id):
+    return await asyncio.to_thread(_raw_get_sticky_channel, guild_id)
+
+
+def _raw_set_sticky_channel(guild_id, channel_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO sticky_channel_config (guild_id, channel_id, updated_at)
+            VALUES (%s, %s, NOW())
+            ON CONFLICT (guild_id) DO UPDATE SET
+                channel_id = EXCLUDED.channel_id,
+                updated_at = NOW()
+        """, (guild_id, channel_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_sticky_channel(guild_id, channel_id):
+    await asyncio.to_thread(_raw_set_sticky_channel, guild_id, channel_id)
+
 
 
 def _raw_get_booster_role_assignment(guild_id, user_id):
