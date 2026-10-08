@@ -73,6 +73,7 @@ def build_catalog(bot: commands.Bot) -> dict[str, list[HelpEntry]]:
     """Merges prefix commands and slash-tree commands by name into one
     entry each, grouped by category key."""
     cog_to_key = {c.cog: c.key for c in CATEGORIES}
+    cog_to_key["ServerFeaturesCog"] = "server"
     entries: dict[str, HelpEntry] = {}
 
     for cmd in bot.commands:
