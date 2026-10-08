@@ -51,6 +51,10 @@ COMMANDS = [
     {"name": "welcome", "category": "server", "description": "Configure text, embed, or component welcome messages."},
     {"name": "leave", "aliases": ["goodbye"], "category": "server", "description": "Configure text, embed, or component leave messages."},
     {"name": "br", "aliases": ["boosterrole"], "category": "server", "description": "Manage personal booster roles and hierarchy anchors."},
+    {"name": "warn", "category": "server", "description": "Record a warning for a member."},
+    {"name": "kick", "category": "server", "description": "Kick a member and record the action."},
+    {"name": "ban", "category": "server", "description": "Ban a member and record the action."},
+    {"name": "timeout", "aliases": ["mute"], "category": "server", "description": "Timeout a member and record the action."},
     {"name": "bans", "category": "server", "description": "Search moderation actions by moderator, member, or action."},
     {"name": "serverinfo", "aliases": ["si", "server", "guildinfo"], "category": "server", "description": "Show server identity, member totals, channels, and verification details."},
     # --- Admin ---
