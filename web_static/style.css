@@ -3479,3 +3479,58 @@ select[hidden] {
         padding: 0 4px;
     }
 }
+
+
+/* Dedicated editor workspace: keep controls inside their cards. */
+.editor-grid {
+    align-items: start;
+}
+#page-editors .automation-card {
+    min-width: 0;
+}
+#page-editors .automation-content > input,
+#page-editors .automation-content > textarea,
+#page-editors .automation-content > select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+#page-editors .config-field {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+}
+#page-editors .config-field > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#page-editors textarea {
+    min-height: 96px;
+    resize: vertical;
+}
+#page-editors #studioComponentDefinition {
+    width: 100%;
+    min-height: 220px;
+    box-sizing: border-box;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+#page-editors #studioEmbedPreview,
+#page-editors #studioComponentPreview {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    overflow-x: auto;
+}
+@media (max-width: 760px) {
+    #page-editors .automation-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    #page-editors .config-field {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
