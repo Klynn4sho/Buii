@@ -182,6 +182,15 @@ def _raw_init_db():
             );
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sticky_slot_channels (
+                guild_id BIGINT NOT NULL,
+                slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 5),
+                channel_id BIGINT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (guild_id, slot)
+            );
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS booster_role_config (
                 guild_id BIGINT PRIMARY KEY,
                 one_role_id BIGINT,
@@ -606,6 +615,48 @@ def _raw_set_sticky_channel(guild_id, channel_id):
 
 async def async_set_sticky_channel(guild_id, channel_id):
     await asyncio.to_thread(_raw_set_sticky_channel, guild_id, channel_id)
+
+
+
+def _raw_get_sticky_slot_channel(guild_id, slot):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT channel_id
+            FROM sticky_slot_channels
+            WHERE guild_id = %s AND slot = %s
+        """, (guild_id, slot))
+        row = cursor.fetchone()
+        cursor.close()
+        return int(row[0]) if row else None
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_sticky_slot_channel(guild_id, slot):
+    return await asyncio.to_thread(_raw_get_sticky_slot_channel, guild_id, slot)
+
+
+def _raw_set_sticky_slot_channel(guild_id, slot, channel_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO sticky_slot_channels (guild_id, slot, channel_id, updated_at)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (guild_id, slot) DO UPDATE SET
+                channel_id = EXCLUDED.channel_id,
+                updated_at = NOW()
+        """, (guild_id, slot, channel_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def async_set_sticky_slot_channel(guild_id, slot, channel_id):
+    await asyncio.to_thread(_raw_set_sticky_slot_channel, guild_id, slot, channel_id)
 
 
 
