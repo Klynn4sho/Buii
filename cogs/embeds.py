@@ -15,31 +15,28 @@ logger = logging.getLogger(__name__)
 _embed_name_cache = {}
 
 
-async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
-    """Return saved embed names quickly, falling back to the last good result."""
-    guild_id = interaction.guild_id
-    if not guild_id:
-        return []
-    names = _embed_name_cache.get(guild_id, [])
+async def _refresh_embed_name_cache(guild_id):
     try:
-        rows = await asyncio.wait_for(
-            database.async_list_custom_embeds(guild_id),
-            timeout=1.5,
-        )
-        fresh_names = []
+        rows = await database.async_list_custom_embeds(guild_id)
+        names = []
         for row in rows:
             raw_name = row.get("name") if hasattr(row, "get") else row[0]
             name = str(raw_name or "").strip()
-            if name and NAME_RE.fullmatch(name) and name not in fresh_names:
-                fresh_names.append(name)
-        names = _embed_name_cache[guild_id] = fresh_names
+            if name and NAME_RE.fullmatch(name) and name not in names:
+                names.append(name)
+        _embed_name_cache[guild_id] = names
     except Exception as error:
-        logger.warning(
-            "Embed autocomplete unavailable for guild %s: %s",
-            guild_id,
-            error,
-        )
+        logger.warning("Embed cache refresh failed for guild %s: %s", guild_id, error)
 
+
+async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
+    """Return cached names immediately; refreshes never block Discord autocomplete."""
+    guild_id = interaction.guild_id
+    if not guild_id:
+        return []
+    if guild_id not in _embed_name_cache:
+        asyncio.create_task(_refresh_embed_name_cache(guild_id))
+    names = _embed_name_cache.get(guild_id, [])
     query = (current or "").strip().casefold()
     return [
         app_commands.Choice(name=name, value=name)
@@ -51,6 +48,13 @@ async def embed_name_autocomplete(interaction: discord.Interaction, current: str
 class EmbedsCog(commands.Cog, name="EmbedsCog"):
     def __init__(self, bot):
         self.bot = bot
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        await asyncio.gather(
+            *(_refresh_embed_name_cache(guild.id) for guild in self.bot.guilds),
+            return_exceptions=True,
+        )
 
     slash_embed = app_commands.Group(name="embed", description="Create and manage reusable embeds.")
     slash_edit = app_commands.Group(
@@ -123,6 +127,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         if not await database.async_create_custom_embed(ctx.guild.id, name):
             await ctx.send(view=notice("That embed already exists."), ephemeral=True)
             return
+        await _refresh_embed_name_cache(ctx.guild.id)
         await ctx.send(view=notice(f"Created {name}. Edit it with embed edit all {name}."), ephemeral=True)
 
     @embed.command(name="list", description="List reusable server embeds.")
@@ -147,6 +152,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         if not name or not await database.async_delete_custom_embed(ctx.guild.id, name):
             await ctx.send(view=notice("That embed does not exist."), ephemeral=True)
             return
+        await _refresh_embed_name_cache(ctx.guild.id)
         await ctx.send(view=notice(f"Deleted {name}."), ephemeral=True)
 
     @embed.group(name="edit", description="Edit a reusable embed property.", invoke_without_command=True)
@@ -175,8 +181,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
                 return
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
-        await database.async_update_custom_embed(ctx.guild.id, row["name"], field, value)
-        updated = await database.async_get_custom_embed(ctx.guild.id, row["name"])
+        updated = await database.async_update_custom_embed(ctx.guild.id, row["name"], field, value)
         await ctx.send(
             content="Embed updated.",
             embed=self.make(updated),
@@ -310,8 +315,7 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
                 return
         elif field != "use_timestamp":
             value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
-        await database.async_update_custom_embed(interaction.guild.id, name, field, value)
-        updated = await database.async_get_custom_embed(interaction.guild.id, name)
+        updated = await database.async_update_custom_embed(interaction.guild.id, name, field, value)
         await self._app_send(
             interaction,
             content="Embed updated.",
