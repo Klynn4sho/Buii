@@ -23,7 +23,7 @@ import random
 from datetime import datetime, timezone
 
 import discord
-from discord import ui
+from discord import app_commands, ui
 from discord.ext import commands, tasks
 
 from core import database
@@ -49,6 +49,17 @@ def _risk_color(account_age_days: int) -> discord.Color:
     elif account_age_days < 30:
         return COLOR_WARNING
     return COLOR_SUCCESS
+
+
+async def saved_embed_autocomplete(interaction: discord.Interaction, current: str):
+    if not interaction.guild:
+        return []
+    rows = await database.async_list_custom_embeds(interaction.guild.id)
+    query = (current or "").casefold()
+    return [
+        app_commands.Choice(name=row["name"], value=row["name"])
+        for row in rows if not query or query in row["name"].casefold()
+    ][:25]
 
 
 class GrowthCog(commands.Cog, name="GrowthCog"):
@@ -434,6 +445,26 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     async def leave(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
         await self._configure_server_message(ctx, "leave", mode, channel, payload)
+
+    @commands.hybrid_command(name="welcomeembed", aliases=["wembed"], description="Use a saved embed for the welcome message.")
+    @has_mod_permission()
+    @app_commands.autocomplete(embed_name=saved_embed_autocomplete)
+    async def welcomeembed(self, ctx: commands.Context, channel: discord.TextChannel, embed_name: str):
+        await database.async_set_server_message(
+            ctx.guild.id, "welcome", channel.id, "embed",
+            "{embed:" + embed_name + "}", None, "5865f2", None, None,
+        )
+        await ctx.send(view=notice(f"Welcome embed {embed_name} will be sent in {channel.mention}."), ephemeral=bool(ctx.interaction))
+
+    @commands.hybrid_command(name="leaveembed", aliases=["lembed"], description="Use a saved embed for the leave message.")
+    @has_mod_permission()
+    @app_commands.autocomplete(embed_name=saved_embed_autocomplete)
+    async def leaveembed(self, ctx: commands.Context, channel: discord.TextChannel, embed_name: str):
+        await database.async_set_server_message(
+            ctx.guild.id, "leave", channel.id, "embed",
+            "{embed:" + embed_name + "}", None, "5865f2", None, None,
+        )
+        await ctx.send(view=notice(f"Leave embed {embed_name} will be sent in {channel.mention}."), ephemeral=bool(ctx.interaction))
 
     @commands.hybrid_command(name="testjoin", aliases=["tj"], description="Simulate a member join event to test and preview the join alert layout.")
     @has_mod_permission()
