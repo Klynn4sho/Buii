@@ -32,6 +32,61 @@ from web.commands_manifest import COMMANDS, CATEGORY_LABELS
 bp = Blueprint("api", __name__)
 logger = logging.getLogger(__name__)
 SNOWFLAKE_RE = re.compile(r"^[0-9]{17,20}$")
+EMBED_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+EMBED_URL_RE = re.compile(r"^https?://[^\\s]+$", re.IGNORECASE)
+EMBED_TEXT_LIMITS = {
+    "title": 256,
+    "description": 4096,
+    "footer": 2048,
+    "author_name": 256,
+}
+EMBED_URL_FIELDS = {"url", "image_url", "thumbnail_url", "footer_icon_url", "author_icon_url"}
+
+
+def _validate_embed_patch(body):
+    if not isinstance(body, dict):
+        raise ValueError("Request body must be a JSON object.")
+    allowed = {
+        "title", "description", "color", "url", "image_url", "thumbnail_url",
+        "footer", "footer_icon_url", "author_name", "author_icon_url",
+        "use_timestamp",
+    }
+    unknown = sorted(set(body) - allowed)
+    if unknown:
+        raise ValueError(f"Unknown embed field: {unknown[0]}.")
+    cleaned = {}
+    for field, value in body.items():
+        if field == "use_timestamp":
+            if not isinstance(value, bool):
+                raise ValueError("use_timestamp must be true or false.")
+            cleaned[field] = value
+            continue
+        if field == "color":
+            if value in (None, ""):
+                cleaned[field] = None
+            else:
+                color = str(value).strip().lstrip("#")
+                if not re.fullmatch(r"[0-9a-fA-F]{6}", color):
+                    raise ValueError("color must be a six-digit hexadecimal value.")
+                cleaned[field] = color.lower()
+            continue
+        if field in EMBED_URL_FIELDS:
+            if value in (None, ""):
+                cleaned[field] = None
+            elif not isinstance(value, str) or not EMBED_URL_RE.fullmatch(value.strip()):
+                raise ValueError(f"{field} must be an http(s) URL or null.")
+            else:
+                cleaned[field] = value.strip()
+            continue
+        if value is None:
+            cleaned[field] = None
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"{field} must be text or null.")
+        if len(value) > EMBED_TEXT_LIMITS.get(field, 2048):
+            raise ValueError(f"{field} is too long.")
+        cleaned[field] = value
+    return cleaned
 
 
 PLAYLIST_SYNC_COMMANDS = frozenset({"synctoplaylist", "rebuildplaylist"})
@@ -684,18 +739,14 @@ def create_embed(guild_id):
 @bp.route("/api/guilds/<guild_id>/embeds/<name>", methods=["PATCH"])
 @guild_access_required
 def patch_embed(guild_id, name):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name):
+    if not EMBED_NAME_RE.fullmatch(name):
         return jsonify({"error": "Invalid embed name."}), 400
-    body = request.get_json(silent=True) or {}
-    allowed = {
-        "title", "description", "color", "url", "image_url", "thumbnail_url",
-        "footer", "footer_icon_url", "author_name", "author_icon_url",
-        "use_timestamp",
-    }
+    if not any(row["name"] == name for row in database._raw_list_custom_embeds(int(guild_id))):
+        return jsonify({"error": "Embed not found."}), 404
     try:
-        for field, value in body.items():
-            if field in allowed:
-                database._raw_update_custom_embed(int(guild_id), name, field, value)
+        cleaned = _validate_embed_patch(request.get_json(silent=True))
+        for field, value in cleaned.items():
+            database._raw_update_custom_embed(int(guild_id), name, field, value)
         return jsonify({"ok": True})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
