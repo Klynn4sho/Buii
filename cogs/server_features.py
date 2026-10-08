@@ -1,4 +1,4 @@
-"""Server-scoped sticky messages and configurable booster roles."""
+"""Server-scoped sticky messages and per-member booster roles."""
 
 import logging
 import re
@@ -12,7 +12,6 @@ from core.checks import has_mod_permission
 from core.components import SimpleLayout, notice
 
 logger = logging.getLogger(__name__)
-
 _HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 
 
@@ -54,12 +53,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             "message_id": sent.id,
             "enabled": True,
         }
-        return sent
 
     @commands.hybrid_command(
         name="stickmessage",
         aliases=["sm"],
-        description="Create or replace the sticky message in the current channel. Use off to remove it.",
+        description="Create or replace the sticky message in the current channel. Use off to disable it.",
     )
     @has_mod_permission()
     @app_commands.describe(message="Message to keep at the bottom of this channel, or off to disable it")
@@ -82,15 +80,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         if len(text) > 4000:
             await ctx.send(view=notice("Sticky messages are limited to 4000 characters."), ephemeral=True)
             return
-
         previous = await self._get_sticky(ctx.guild.id, ctx.channel.id)
         if previous:
             await self._delete_sticky_message(ctx.channel, previous)
         await self._post_sticky(ctx.channel, {"content": text})
-        await ctx.send(
-            view=notice("Sticky message set. It will be reposted after new messages."),
-            ephemeral=True,
-        )
+        await ctx.send(view=notice("Sticky message set. It will be reposted after new messages."), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -103,30 +97,22 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             await self._delete_sticky_message(message.channel, sticky)
             await self._post_sticky(message.channel, sticky)
         except (discord.Forbidden, discord.HTTPException):
-            logger.warning(
-                "Sticky message repost failed in guild=%s channel=%s",
-                message.guild.id, message.channel.id,
-            )
-
-    @staticmethod
-    def _tier_value(tier: str) -> int | None:
-        value = (tier or "").strip().casefold()
-        if value in {"1", "one", "single"}:
-            return 1
-        if value in {"2", "two", "double", "two-plus", "two_plus"}:
-            return 2
-        return None
+            logger.warning("Sticky repost failed in guild=%s channel=%s", message.guild.id, message.channel.id)
 
     @staticmethod
     def _role(guild: discord.Guild, role_id):
         return guild.get_role(int(role_id)) if role_id else None
+
+    @staticmethod
+    def _tier_anchor(config, count):
+        return config.get("two_anchor_role_id") if count >= 2 else config.get("one_anchor_role_id")
 
     async def _move_above(self, role: discord.Role, anchor: discord.Role | None):
         me = role.guild.me
         if not me or role >= me.top_role:
             return False, f"I cannot manage {role.mention}; it is at or above my highest role."
         if anchor and anchor >= me.top_role:
-            return False, f"I cannot use {anchor.mention} as an anchor because it is at or above my highest role."
+            return False, f"I cannot use {anchor.mention}; it is at or above my highest role."
         if anchor and role.id == anchor.id:
             return False, "A booster role cannot be positioned above itself."
         if anchor:
@@ -137,19 +123,25 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         config = config or await database.async_get_booster_role_config(member.guild.id)
         if not config:
             return
-        one_role = self._role(member.guild, config.get("one_role_id"))
-        two_role = self._role(member.guild, config.get("two_role_id"))
-        managed = [role for role in (one_role, two_role) if role]
-        target = two_role if count >= 2 else one_role if count >= 1 else None
-        removable = [role for role in managed if role != target and role in member.roles]
-        if removable:
-            await member.remove_roles(*removable, reason="Booster role tier update")
-        if target and target not in member.roles:
-            me = member.guild.me
-            if me and target < me.top_role:
-                await member.add_roles(target, reason=f"Booster role tier {2 if count >= 2 else 1}")
+        assignment = await database.async_get_booster_role_assignment(
+            member.guild.id, member.id
+        )
+        role = self._role(member.guild, assignment.get("role_id") if assignment else None)
+        if not role:
+            return
+        if count < 1:
+            if role in member.roles:
+                await member.remove_roles(role, reason="Booster role removed")
+            return
+        anchor = self._role(member.guild, self._tier_anchor(config, count))
+        ok, error = await self._move_above(role, anchor)
+        if not ok:
+            logger.warning("Could not position booster role for %s: %s", member.id, error)
+            return
+        if role not in member.roles:
+            await member.add_roles(role, reason=f"Booster role tier {2 if count >= 2 else 1}")
 
-    async def _sync_member(self, member: discord.Member, config=None):
+    async def _sync_member(self, member: discord.Member, config):
         if not member.premium_since:
             await self._apply_member_role(member, 0, config)
             return
@@ -162,7 +154,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     @commands.hybrid_group(
         name="boosterrole",
         aliases=["br"],
-        description="Configure automatic one-boost and two-plus-boost roles.",
+        description="Configure per-member booster roles and their hierarchy anchors.",
         invoke_without_command=True,
     )
     @has_mod_permission()
@@ -171,104 +163,113 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             await ctx.send(view=notice("This command can only be used in a server."), ephemeral=True)
             return
         config = await database.async_get_booster_role_config(ctx.guild.id)
-        if not config or not config.get("one_role_id"):
-            await ctx.send(view=notice("Booster roles are not configured. Use br setup @one @two [@base]."), ephemeral=True)
+        assignments = await database.async_get_booster_role_assignments(ctx.guild.id)
+        if not config or not config.get("one_anchor_role_id"):
+            await ctx.send(view=notice("Run br setup @one-boost-base @two-boost-base first."), ephemeral=True)
             return
-        one = self._role(ctx.guild, config.get("one_role_id"))
-        two = self._role(ctx.guild, config.get("two_role_id"))
-        one_anchor = self._role(ctx.guild, config.get("one_anchor_role_id"))
-        two_anchor = self._role(ctx.guild, config.get("two_anchor_role_id"))
-        text = (
-            "## BOOSTER ROLES\n"
-            f"1 boost · {one.mention if one else 'missing role'} · above {one_anchor.mention if one_anchor else 'current position'}\n"
-            f"2+ boosts · {two.mention if two else 'not configured'} · above {two_anchor.mention if two_anchor else 'current position'}\n"
-            f"Colors · {config.get('one_color') or 'default'} / {config.get('two_color') or 'default'}\n"
-            f"Icons · {config.get('one_icon') or 'none'} / {config.get('two_icon') or 'none'}"
-        )
-        await ctx.send(view=SimpleLayout(text), ephemeral=bool(ctx.interaction))
+        one = self._role(ctx.guild, config.get("one_anchor_role_id"))
+        two = self._role(ctx.guild, config.get("two_anchor_role_id"))
+        await ctx.send(view=SimpleLayout(
+            f"## BOOSTER ROLES\n"
+            f"1 boost roles go above {one.mention if one else 'missing role'}\n"
+            f"2+ boost roles go above {two.mention if two else 'missing role'}\n"
+            f"Assigned personal roles: {len(assignments)}"
+        ), ephemeral=bool(ctx.interaction))
 
-    @boosterrole.command(name="setup", description="Set booster tier roles and hierarchy anchors.")
+    @boosterrole.command(name="setup", description="Set the anchors for one-boost and two-plus-boost roles.")
     @has_mod_permission()
     @app_commands.describe(
-        one_role="Role assigned after one observed boost",
-        two_role="Role assigned after two or more observed boosts",
-        one_base="Role the one-boost role should sit above",
-        two_base="Role the two-plus-boost role should sit above",
+        one_base="Every assigned role for a member with 1 boost is moved above this role",
+        two_base="Every assigned role for a member with 2 or more boosts is moved above this role",
     )
     async def boosterrole_setup(
-        self, ctx: commands.Context, one_role: discord.Role, two_role: discord.Role,
-        one_base: discord.Role = None, two_base: discord.Role = None,
+        self, ctx: commands.Context, one_base: discord.Role, two_base: discord.Role
     ):
         if not ctx.guild:
             return
-        if one_role.id == two_role.id:
-            await ctx.send(view=notice("The one-boost and two-plus-boost roles must be different."), ephemeral=True)
+        if one_base.id == two_base.id:
+            await ctx.send(view=notice("Use two different anchor roles."), ephemeral=True)
             return
-        ok, error = await self._move_above(one_role, one_base)
-        if not ok:
-            await ctx.send(view=notice(error), ephemeral=True)
-            return
-        two_anchor = two_base or one_base
-        ok, error = await self._move_above(two_role, two_anchor)
-        if not ok:
-            await ctx.send(view=notice(error), ephemeral=True)
+        me = ctx.guild.me
+        if not me or one_base >= me.top_role or two_base >= me.top_role:
+            await ctx.send(view=notice("Both anchor roles must be below my highest role."), ephemeral=True)
             return
         old = await database.async_get_booster_role_config(ctx.guild.id) or {}
         await database.async_set_booster_role_config(
-            ctx.guild.id, one_role.id, two_role.id,
-            one_base.id if one_base else None,
-            two_anchor.id if two_anchor else None,
-            old.get("one_color"), old.get("two_color"),
-            old.get("one_icon"), old.get("two_icon"),
+            ctx.guild.id,
+            old.get("one_role_id"),
+            old.get("two_role_id"),
+            one_base.id,
+            two_base.id,
+            old.get("one_color"),
+            old.get("two_color"),
+            old.get("one_icon"),
+            old.get("two_icon"),
         )
-        await ctx.send(view=notice(f"Booster tiers configured: {one_role.mention} for 1 boost and {two_role.mention} for 2+ boosts."), ephemeral=True)
+        await ctx.send(view=notice(
+            f"Configured 1-boost roles above {one_base.mention} and 2+ boost roles above {two_base.mention}."
+        ), ephemeral=True)
 
-    @boosterrole.command(name="color", description="Set a booster tier role color.")
+    @boosterrole.command(name="include", description="Link a member's existing personal role to their booster status.")
     @has_mod_permission()
-    @app_commands.describe(tier="one or two", color="Six-digit hex color, such as #ff55aa")
-    async def boosterrole_color(self, ctx: commands.Context, tier: str, color: str):
+    @app_commands.describe(role="The member's personal booster role", member="The member who owns this role")
+    async def boosterrole_include(self, ctx: commands.Context, role: discord.Role, member: discord.Member):
         if not ctx.guild:
             return
-        tier_value = self._tier_value(tier)
-        if tier_value is None or not _HEX_RE.fullmatch(color.strip()):
-            await ctx.send(view=notice("Use br color one #ff55aa or br color two #55aaff."), ephemeral=True)
+        if role.is_default() or role.managed:
+            await ctx.send(view=notice("Choose a normal server role, not @everyone or an integration role."), ephemeral=True)
             return
+        await database.async_set_booster_role_assignment(ctx.guild.id, member.id, role.id)
         config = await database.async_get_booster_role_config(ctx.guild.id)
-        if not config:
-            await ctx.send(view=notice("Run br setup first."), ephemeral=True)
-            return
-        role = self._role(ctx.guild, config.get("one_role_id" if tier_value == 1 else "two_role_id"))
-        if not role:
-            await ctx.send(view=notice("The configured booster role no longer exists."), ephemeral=True)
-            return
-        normalized = color.strip().lower()
-        await role.edit(color=discord.Color(int(normalized.lstrip("#"), 16)), reason="Booster role color update")
-        colors = [config.get("one_color"), config.get("two_color")]
-        colors[tier_value - 1] = normalized
-        await database.async_set_booster_role_config(
-            ctx.guild.id, config.get("one_role_id"), config.get("two_role_id"),
-            config.get("one_anchor_role_id"), config.get("two_anchor_role_id"),
-            colors[0], colors[1], config.get("one_icon"), config.get("two_icon"),
-        )
-        await ctx.send(view=notice(f"Updated {role.mention} to {normalized}."), ephemeral=True)
+        if member.premium_since and config:
+            await self._sync_member(member, config)
+        await ctx.send(view=notice(f"{role.mention} is now linked to {member.mention}."), ephemeral=True)
 
-    @boosterrole.command(name="icon", description="Set an emoji or image URL as a booster role icon.")
+    @boosterrole.command(name="exclude", aliases=["remove", "del"], description="Unlink a member's personal booster role.")
     @has_mod_permission()
-    @app_commands.describe(tier="one or two", icon="Unicode emoji, image URL, or off")
-    async def boosterrole_icon(self, ctx: commands.Context, tier: str, icon: str):
+    @app_commands.describe(member="Member whose personal role should be unlinked")
+    async def boosterrole_exclude(self, ctx: commands.Context, member: discord.Member):
         if not ctx.guild:
             return
-        tier_value = self._tier_value(tier)
-        if tier_value is None:
-            await ctx.send(view=notice("Choose tier one or two."), ephemeral=True)
-            return
-        config = await database.async_get_booster_role_config(ctx.guild.id)
-        if not config:
-            await ctx.send(view=notice("Run br setup first."), ephemeral=True)
-            return
-        role = self._role(ctx.guild, config.get("one_role_id" if tier_value == 1 else "two_role_id"))
+        assignment = await database.async_get_booster_role_assignment(ctx.guild.id, member.id)
+        if assignment:
+            role = self._role(ctx.guild, assignment.get("role_id"))
+            if role and role in member.roles:
+                await member.remove_roles(role, reason="Booster role assignment removed")
+        await database.async_delete_booster_role_assignment(ctx.guild.id, member.id)
+        await ctx.send(view=notice(f"Unlinked {member.mention}'s personal booster role."), ephemeral=True)
+
+    async def _assigned_role(self, ctx, member):
+        assignment = await database.async_get_booster_role_assignment(ctx.guild.id, member.id)
+        role = self._role(ctx.guild, assignment.get("role_id") if assignment else None)
         if not role:
-            await ctx.send(view=notice("The configured booster role no longer exists."), ephemeral=True)
+            await ctx.send(view=notice("That member has no linked booster role. Use br include @role @member first."), ephemeral=True)
+        return role
+
+    @boosterrole.command(name="color", description="Change a member's personal booster role color.")
+    @has_mod_permission()
+    @app_commands.describe(member="Member whose role should change", color="Six-digit hex color, such as #ff55aa")
+    async def boosterrole_color(self, ctx: commands.Context, member: discord.Member, color: str):
+        if not ctx.guild:
+            return
+        role = await self._assigned_role(ctx, member)
+        if not role:
+            return
+        value = color.strip()
+        if not _HEX_RE.fullmatch(value):
+            await ctx.send(view=notice("Use a six-digit hex color such as #ff55aa."), ephemeral=True)
+            return
+        await role.edit(color=discord.Color(int(value.lstrip("#"), 16)), reason="Booster role color update")
+        await ctx.send(view=notice(f"Updated {role.mention}."), ephemeral=True)
+
+    @boosterrole.command(name="icon", description="Change a member's personal booster role icon.")
+    @has_mod_permission()
+    @app_commands.describe(member="Member whose role should change", icon="Unicode emoji, image URL, or off")
+    async def boosterrole_icon(self, ctx: commands.Context, member: discord.Member, icon: str):
+        if not ctx.guild:
+            return
+        role = await self._assigned_role(ctx, member)
+        if not role:
             return
         value = icon.strip()
         display_icon = None
@@ -291,57 +292,54 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         try:
             await role.edit(display_icon=display_icon, reason="Booster role icon update")
         except (discord.Forbidden, discord.HTTPException, TypeError):
-            await ctx.send(view=notice("Discord rejected that role icon. The server may not support role icons or the icon is invalid."), ephemeral=True)
+            await ctx.send(view=notice("Discord rejected that role icon or the server does not support role icons."), ephemeral=True)
             return
-        icons = [config.get("one_icon"), config.get("two_icon")]
-        icons[tier_value - 1] = None if value.casefold() == "off" else value
-        await database.async_set_booster_role_config(
-            ctx.guild.id, config.get("one_role_id"), config.get("two_role_id"),
-            config.get("one_anchor_role_id"), config.get("two_anchor_role_id"),
-            config.get("one_color"), config.get("two_color"),
-            icons[0], icons[1],
-        )
-        await ctx.send(view=notice(f"Updated {role.mention} icon."), ephemeral=True)
+        await ctx.send(view=notice(f"Updated {role.mention}."), ephemeral=True)
 
     @boosterrole.command(name="set", description="Set a member's observed boost count.")
     @has_mod_permission()
-    @app_commands.describe(member="Member to update", count="Observed boost count")
-    async def boosterrole_set(self, ctx: commands.Context, member: discord.Member, count: app_commands.Range[int, 0, 99]):
+    async def boosterrole_set(
+        self, ctx: commands.Context, member: discord.Member,
+        count: app_commands.Range[int, 0, 99],
+    ):
         if not ctx.guild:
             return
         await database.async_set_booster_count(ctx.guild.id, member.id, count)
-        await self._apply_member_role(member, count)
-        await ctx.send(view=notice(f"Set {member.mention}'s booster tier to {count}."), ephemeral=True)
+        config = await database.async_get_booster_role_config(ctx.guild.id)
+        if config:
+            await self._apply_member_role(member, count, config)
+        await ctx.send(view=notice(f"Set {member.mention}'s boost count to {count}."), ephemeral=True)
 
-    @boosterrole.command(name="sync", description="Apply configured tiers to current boosters.")
+    @boosterrole.command(name="sync", description="Reposition and apply every linked booster role.")
     @has_mod_permission()
     async def boosterrole_sync(self, ctx: commands.Context):
         if not ctx.guild:
             return
         config = await database.async_get_booster_role_config(ctx.guild.id)
-        if not config:
+        if not config or not config.get("one_anchor_role_id"):
             await ctx.send(view=notice("Run br setup first."), ephemeral=True)
             return
-        updated = 0
-        for member in ctx.guild.members:
-            if member.premium_since:
+        assignments = await database.async_get_booster_role_assignments(ctx.guild.id)
+        for assignment in assignments:
+            member = ctx.guild.get_member(int(assignment["user_id"]))
+            if member:
                 await self._sync_member(member, config)
-                updated += 1
-            else:
-                await self._apply_member_role(member, 0, config)
-        await ctx.send(view=notice(f"Synchronized booster roles for {updated} current boosters."), ephemeral=True)
+        await ctx.send(view=notice(f"Synchronized {len(assignments)} linked booster roles."), ephemeral=True)
 
-    @boosterrole.command(name="disable", description="Disable automatic booster roles.")
+    @boosterrole.command(name="disable", description="Disable automatic per-member booster roles.")
     @has_mod_permission()
     async def boosterrole_disable(self, ctx: commands.Context):
         if not ctx.guild:
             return
         config = await database.async_get_booster_role_config(ctx.guild.id)
+        assignments = await database.async_get_booster_role_assignments(ctx.guild.id)
         if config:
-            for member in ctx.guild.members:
-                await self._apply_member_role(member, 0, config)
+            for assignment in assignments:
+                member = ctx.guild.get_member(int(assignment["user_id"]))
+                if member:
+                    await self._apply_member_role(member, 0, config)
         await database.async_set_booster_role_config(ctx.guild.id)
-        await ctx.send(view=notice("Booster roles disabled."), ephemeral=True)
+        await ctx.send(view=notice("Automatic booster roles disabled."), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_member_update(self, before: discord.Member, after: discord.Member):
@@ -364,11 +362,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             config = await database.async_get_booster_role_config(guild.id)
             if not config:
                 continue
-            for member in guild.members:
-                if member.premium_since:
+            assignments = await database.async_get_booster_role_assignments(guild.id)
+            for assignment in assignments:
+                member = guild.get_member(int(assignment["user_id"]))
+                if member:
                     await self._sync_member(member, config)
-                else:
-                    await self._apply_member_role(member, 0, config)
 
 
 async def setup(bot: commands.Bot):
