@@ -656,7 +656,15 @@ def moderation_history(guild_id):
 @guild_access_required
 def get_embeds(guild_id):
     rows = database._raw_list_custom_embeds(int(guild_id))
-    return jsonify({"embeds": [dict(row) for row in rows]})
+    return jsonify({"embeds": [
+        {
+            "name": row["name"], "title": row["title"], "description": row["description"],
+            "color": row["color"], "url": row["url"], "image_url": row["image_url"],
+            "thumbnail_url": row["thumbnail_url"], "footer": row["footer"],
+            "use_timestamp": row["use_timestamp"],
+        }
+        for row in rows
+    ]})
 
 
 @bp.route("/api/guilds/<guild_id>/embeds", methods=["POST"])
@@ -704,7 +712,10 @@ def delete_embed(guild_id, name):
 @guild_access_required
 def get_components(guild_id):
     rows = database._raw_list_custom_components(int(guild_id))
-    return jsonify({"components": [dict(row) for row in rows]})
+    return jsonify({"components": [
+        {"name": row["name"], "definition": json.loads(row["definition"])}
+        for row in rows
+    ]})
 
 
 @bp.route("/api/guilds/<guild_id>/components", methods=["PUT"])
