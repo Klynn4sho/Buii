@@ -1,0 +1,189 @@
+"""Reusable named embeds."""
+import re
+import discord
+from discord.ext import commands
+from core import database
+from core.checks import has_mod_permission
+from core.components import SimpleLayout, notice
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+URL_RE = re.compile(r"^https?://", re.I)
+
+
+class EmbedsCog(commands.Cog, name="EmbedsCog"):
+    def __init__(self, bot):
+        self.bot = bot
+
+    def name_ok(self, name):
+        return name if NAME_RE.fullmatch((name or "").strip()) else None
+
+    def make(self, row):
+        value = row.get("color") or "5865f2"
+        embed = discord.Embed(
+            title=row.get("title") or None,
+            description=(row.get("description") or "").replace("{newline}", "\n") or None,
+            url=row.get("url") or None,
+            color=discord.Color(int(value.lstrip("#"), 16)),
+            timestamp=discord.utils.utcnow() if row.get("use_timestamp") else None,
+        )
+        if row.get("image_url"):
+            embed.set_image(url=row["image_url"])
+        if row.get("thumbnail_url"):
+            embed.set_thumbnail(url=row["thumbnail_url"])
+        if row.get("footer"):
+            embed.set_footer(text=row["footer"], icon_url=row.get("footer_icon_url") or discord.utils.MISSING)
+        if row.get("author_name"):
+            embed.set_author(name=row["author_name"], icon_url=row.get("author_icon_url") or discord.utils.MISSING)
+        return embed
+
+    async def get_row(self, ctx, name):
+        name = self.name_ok(name)
+        if not name:
+            await ctx.send(view=notice("Embed names must be 1–16 characters with no spaces."), ephemeral=True)
+            return None
+        row = await database.async_get_custom_embed(ctx.guild.id, name)
+        if not row:
+            await ctx.send(view=notice(f"Embed {name} does not exist."), ephemeral=True)
+        return row
+
+    @commands.hybrid_group(name="embed", aliases=["embeds"], description="Create and manage reusable server embeds.", invoke_without_command=True)
+    @has_mod_permission()
+    async def embed(self, ctx):
+        await ctx.send(view=notice("Use embed create, list, show, edit, or delete."), ephemeral=bool(ctx.interaction))
+
+    @embed.command(name="create", description="Create a reusable named embed.")
+    @has_mod_permission()
+    async def create(self, ctx, name: str):
+        name = self.name_ok(name)
+        if not name:
+            await ctx.send(view=notice("Use 1–16 letters, numbers, underscores, or hyphens with no spaces."), ephemeral=True)
+            return
+        if len(await database.async_list_custom_embeds(ctx.guild.id)) >= 5:
+            await ctx.send(view=notice("This server has reached the five-embed limit."), ephemeral=True)
+            return
+        if not await database.async_create_custom_embed(ctx.guild.id, name):
+            await ctx.send(view=notice("That embed already exists."), ephemeral=True)
+            return
+        await ctx.send(view=notice(f"Created {name}. Edit it with embed edit all {name}."), ephemeral=True)
+
+    @embed.command(name="list", description="List reusable server embeds.")
+    @has_mod_permission()
+    async def list_embeds(self, ctx):
+        rows = await database.async_list_custom_embeds(ctx.guild.id)
+        await ctx.send(view=SimpleLayout("## EMBEDS\n" + ("\n".join("- " + r["name"] for r in rows) if rows else "No embeds created.")), ephemeral=bool(ctx.interaction))
+
+    @embed.command(name="show", description="Preview a reusable embed.")
+    @has_mod_permission()
+    async def show(self, ctx, name: str):
+        row = await self.get_row(ctx, name)
+        if row:
+            await ctx.send(embed=self.make(row), allowed_mentions=discord.AllowedMentions.none())
+
+    @embed.command(name="delete", description="Delete a reusable embed.")
+    @has_mod_permission()
+    async def delete(self, ctx, name: str):
+        name = self.name_ok(name)
+        if not name or not await database.async_delete_custom_embed(ctx.guild.id, name):
+            await ctx.send(view=notice("That embed does not exist."), ephemeral=True)
+            return
+        await ctx.send(view=notice(f"Deleted {name}."), ephemeral=True)
+
+    @embed.group(name="edit", description="Edit a reusable embed property.", invoke_without_command=True)
+    @has_mod_permission()
+    async def edit(self, ctx):
+        await ctx.send(view=notice("Available: author, color, description, footer, image, thumbnail, timestamp, title, all."), ephemeral=True)
+
+    async def update(self, ctx, name, field, value):
+        row = await self.get_row(ctx, name)
+        if not row:
+            return
+        if field == "color":
+            value = value.strip().lstrip("#")
+            if value.casefold() == "off":
+                value = None
+            elif not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+                await ctx.send(view=notice("Use a six-digit hex color such as #5865f2."), ephemeral=True)
+                return
+            else:
+                value = value.lower()
+        elif field.endswith("_url"):
+            if value.casefold() in {"off", "none"}:
+                value = None
+            elif not URL_RE.match(value):
+                await ctx.send(view=notice("Use a valid http(s) URL or off."), ephemeral=True)
+                return
+        elif field != "use_timestamp":
+            value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
+        await database.async_update_custom_embed(ctx.guild.id, row["name"], field, value)
+        await ctx.send(view=notice(f"Updated {row['name']} {field.replace('_url', '')}."), ephemeral=True)
+
+    @edit.command(name="title", description="Edit the embed title.")
+    @has_mod_permission()
+    async def title(self, ctx, name: str, *, value: str = "off"):
+        await self.update(ctx, name, "title", value)
+
+    @edit.command(name="description", description="Edit the embed description.")
+    @has_mod_permission()
+    async def description(self, ctx, name: str, *, value: str = "off"):
+        await self.update(ctx, name, "description", value)
+
+    @edit.command(name="color", description="Edit the embed color.")
+    @has_mod_permission()
+    async def color(self, ctx, name: str, value: str):
+        await self.update(ctx, name, "color", value)
+
+    @edit.command(name="image", description="Edit the main image.")
+    @has_mod_permission()
+    async def image(self, ctx, name: str, value: str = "off"):
+        await self.update(ctx, name, "image_url", value)
+
+    @edit.command(name="thumbnail", description="Edit the thumbnail.")
+    @has_mod_permission()
+    async def thumbnail(self, ctx, name: str, value: str = "off"):
+        await self.update(ctx, name, "thumbnail_url", value)
+
+    @edit.command(name="footer", description="Edit footer text.")
+    @has_mod_permission()
+    async def footer(self, ctx, name: str, *, value: str = "off"):
+        await self.update(ctx, name, "footer", value)
+
+    @edit.command(name="author", description="Edit author text.")
+    @has_mod_permission()
+    async def author(self, ctx, name: str, *, value: str = "off"):
+        await self.update(ctx, name, "author_name", value)
+
+    @edit.command(name="timestamp", description="Enable or disable the timestamp.")
+    @has_mod_permission()
+    async def timestamp(self, ctx, name: str, enabled: bool):
+        await self.update(ctx, name, "use_timestamp", enabled)
+
+    @edit.command(name="all", description="Edit properties with key=value pairs separated by |.")
+    @has_mod_permission()
+    async def all_properties(self, ctx, name: str, *, values: str):
+        row = await self.get_row(ctx, name)
+        if not row:
+            return
+        fields = {"title": "title", "description": "description", "color": "color", "image": "image_url", "thumbnail": "thumbnail_url", "footer": "footer", "timestamp": "use_timestamp"}
+        for part in values.split("|"):
+            if "=" not in part:
+                continue
+            key, value = [x.strip() for x in part.split("=", 1)]
+            field = fields.get(key.casefold())
+            if field:
+                if field == "use_timestamp":
+                    value = value.casefold() in {"true", "yes", "on", "1"}
+                await self.update_silent(ctx, row["name"], field, value)
+        await ctx.send(view=notice(f"Updated {row['name']}."), ephemeral=True)
+
+    async def update_silent(self, ctx, name, field, value):
+        if field == "color":
+            value = value.strip().lstrip("#").lower()
+        elif field.endswith("_url"):
+            value = None if value.casefold() in {"off", "none"} else value
+        elif field != "use_timestamp":
+            value = None if value.casefold() in {"off", "none"} else value.replace("{newline}", "\n")
+        await database.async_update_custom_embed(ctx.guild.id, name, field, value)
+
+
+async def setup(bot):
+    await bot.add_cog(EmbedsCog(bot))
