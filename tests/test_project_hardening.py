@@ -217,6 +217,21 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("cursor = conn.cursor(cursor_factory=RealDictCursor)", database)
         self.assertIn('"RETURNING *"', database)
 
+    def test_bans_command_treats_first_user_as_target(self):
+        moderation = (ROOT / "cogs" / "moderation.py").read_text()
+        self.assertIn("self, ctx: commands.Context, member: discord.User = None,", moderation)
+        self.assertIn("target_user_id=member.id if member else None", moderation)
+
+    def test_editor_has_toggleable_split_preview_panels(self):
+        html = (ROOT / "web_static" / "index.html").read_text()
+        js = (ROOT / "web_static" / "js" / "app.js").read_text()
+        css = (ROOT / "web_static" / "style.css").read_text()
+        self.assertIn('data-editor-mode="embed"', html)
+        self.assertIn('data-editor-mode="component"', html)
+        self.assertIn('editor-embed-panel', js)
+        self.assertIn('editor-component-panel', js)
+        self.assertIn(".editor-split", css)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
