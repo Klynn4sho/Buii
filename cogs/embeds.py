@@ -12,14 +12,22 @@ URL_RE = re.compile(r"^https?://", re.I)
 
 
 async def embed_name_autocomplete(interaction: discord.Interaction, current: str):
+    """Return the guild's saved embeds for Discord's name suggestions.
+
+    Autocomplete callbacks run independently from the command handler, so
+    keep the response limited to valid, user-facing names and never let a
+    malformed database row prevent Discord from showing the suggestions.
+    """
     if not interaction.guild:
         return []
     rows = await database.async_list_custom_embeds(interaction.guild.id)
-    query = (current or "").casefold()
-    return [
-        app_commands.Choice(name=row["name"], value=row["name"])
-        for row in rows if not query or query in row["name"].casefold()
-    ][:25]
+    query = (current or "").strip().casefold()
+    choices = []
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if name and NAME_RE.fullmatch(name) and (not query or query in name.casefold()):
+            choices.append(app_commands.Choice(name=name, value=name))
+    return choices[:25]
 
 
 class EmbedsCog(commands.Cog, name="EmbedsCog"):
