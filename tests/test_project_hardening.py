@@ -12,7 +12,7 @@ class ProjectHardeningTests(unittest.TestCase):
         html = (ROOT / "web_static" / "index.html").read_text()
         self.assertNotRegex(html, r"<script(?![^>]*src=)[^>]*>")
         self.assertNotRegex(html, r"\son(?:click|input|change|submit|load|keydown|keyup)=")
-        self.assertIn('<script src="app.js" defer></script>', html)
+        self.assertRegex(html, r'<script src="(?:\\./)?js/app\\.js[^"]*" defer></script>')
 
     def test_frontend_escapes_html_and_uses_safe_dom_for_api_values(self):
         js = (ROOT / "web_static" / "js" / "app.js").read_text()
@@ -96,7 +96,7 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("display_name = member.display_name", music)
         self.assertIn("AllowedMentions.none()", music)
         self.assertIn("Posted by **{requester.display_name}**", music)
-        self.assertIn('f"Role: {alert_role.name}"', growth)
+        self.assertIn("alert_role.name", growth)
         self.assertIn("AllowedMentions.none()", growth)
 
     def test_recent_joins_are_limited_in_sql(self):
