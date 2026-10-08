@@ -627,3 +627,25 @@ def patch_features(guild_id):
     except Exception:
         logger.exception("Dashboard feature update failed for guild %s", guild_id)
         return jsonify({"error": "Could not save feature settings."}), 500
+
+
+@bp.route("/api/guilds/<guild_id>/moderation-history")
+@guild_access_required
+def moderation_history(guild_id):
+    gid = int(guild_id)
+    moderator_id = _parse_optional_snowflake(request.args.get("moderator_id"), "moderator_id")
+    member_id = _parse_optional_snowflake(request.args.get("member_id"), "member_id")
+    action = (request.args.get("action") or "").strip().lower() or None
+    rows = database._raw_get_moderation_actions(
+        gid, target_user_id=member_id, moderator_user_id=moderator_id,
+        action=action, limit=100,
+    )
+    return jsonify({"actions": [
+        {
+            "id": row["id"], "target_user_id": str(row["target_user_id"]),
+            "target_name": row["target_name"], "moderator_user_id": str(row["moderator_user_id"]),
+            "moderator_name": row["moderator_name"], "action": row["action"],
+            "reason": row["reason"], "created_at": row["created_at"].isoformat(),
+        }
+        for row in rows
+    ]})
