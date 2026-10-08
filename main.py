@@ -42,7 +42,7 @@ from core.config import (
     FLASK_SECRET_KEY,
 )
 
-EXTENSIONS = ("cogs.growth", "cogs.music", "cogs.hierarchy", "cogs.serverinfo", "cogs.server_features", "cogs.moderation", "cogs.admin")
+EXTENSIONS = ("cogs.growth", "cogs.music", "cogs.hierarchy", "cogs.serverinfo", "cogs.server_features", "cogs.moderation", "cogs.embeds", "cogs.admin")
 
 logger = logging.getLogger("buii")
 
