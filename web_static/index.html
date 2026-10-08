@@ -284,6 +284,30 @@
             </div>
           </div>
         </div>
+        <div class="automation-grid" id="featureConfigGrid">
+          <div class="automation-card"><div class="automation-icon">👋</div><div class="automation-content">
+            <div class="automation-heading"><div><h2>Welcome message</h2><span class="automation-status">Text, embed, or component</span></div></div>
+            <p>Placeholders: {user}, {user.mention}, {server}, {member_count}. Embed fields: title | content | color | footer.</p>
+            <div class="config-field"><select id="featureWelcomeMode"><option>off</option><option>text</option><option>embed</option><option>component</option></select><select hidden id="featureWelcomeChannel"></select></div>
+            <textarea id="featureWelcomeContent" placeholder="Welcome {user.mention}!"></textarea><input id="featureWelcomeTitle" placeholder="Title"><input id="featureWelcomeColor" placeholder="#5865f2"><input id="featureWelcomeFooter" placeholder="Footer">
+            <button class="small-button" data-save-feature="welcome">Save welcome</button>
+          </div></div>
+          <div class="automation-card"><div class="automation-icon">👋</div><div class="automation-content">
+            <div class="automation-heading"><div><h2>Leave message</h2><span class="automation-status">Text, embed, or component</span></div></div>
+            <div class="config-field"><select id="featureLeaveMode"><option>off</option><option>text</option><option>embed</option><option>component</option></select><select hidden id="featureLeaveChannel"></select></div>
+            <textarea id="featureLeaveContent" placeholder="Goodbye {user}!"></textarea><input id="featureLeaveTitle" placeholder="Title"><input id="featureLeaveColor" placeholder="#5865f2"><input id="featureLeaveFooter" placeholder="Footer">
+            <button class="small-button" data-save-feature="leave">Save leave</button>
+          </div></div>
+          <div class="automation-card"><div class="automation-icon">🛡</div><div class="automation-content">
+            <div class="automation-heading"><div><h2>Booster hierarchy</h2><span class="automation-status">Per-member role anchors</span></div></div>
+            <p>Linked 1-boost roles move above the first anchor; 2+ roles above the second.</p>
+            <select hidden id="featureOneAnchor"></select><select hidden id="featureTwoAnchor"></select><button class="small-button" id="saveBoosterAnchors">Save booster anchors</button>
+          </div></div>
+          <div class="automation-card"><div class="automation-icon">📌</div><div class="automation-content">
+            <div class="automation-heading"><div><h2>Sticky channel routing</h2><span class="automation-status">Five slots</span></div></div><p>Choose where each sticky slot is reposted.</p>
+            <div id="featureStickyChannels"></div><button class="small-button" id="saveStickyChannels">Save sticky channels</button>
+          </div></div>
+        </div>
       </section>
 
       <!-- STATS -->
