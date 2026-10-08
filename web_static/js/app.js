@@ -649,6 +649,106 @@ async function loadModerationHistory() {
   } catch (e) { showLoadError(e); }
 }
 
+let studioEmbeds = [];
+
+function studioEmbedPayload() {
+  return {
+    title: document.getElementById("studioEmbedTitle").value,
+    description: document.getElementById("studioEmbedDescription").value,
+    color: document.getElementById("studioEmbedColor").value.replace("#", ""),
+    image_url: document.getElementById("studioEmbedImage").value,
+    thumbnail_url: document.getElementById("studioEmbedThumbnail").value,
+    footer: document.getElementById("studioEmbedFooter").value,
+    use_timestamp: document.getElementById("studioEmbedTimestamp").checked,
+  };
+}
+
+function renderStudioEmbed() {
+  const preview = document.getElementById("studioEmbedPreview");
+  if (!preview) return;
+  preview.replaceChildren();
+  const payload = studioEmbedPayload();
+  const title = document.createElement("h3"); title.textContent = payload.title || "Untitled embed";
+  const body = document.createElement("p"); body.textContent = payload.description || "Embed description";
+  const meta = document.createElement("small");
+  meta.textContent = (payload.color ? "#" + payload.color : "#5865f2") + (payload.use_timestamp ? " · timestamp enabled" : "");
+  preview.append(title, body, meta);
+}
+
+function loadStudioEmbed(row) {
+  const value = row || {};
+  document.getElementById("studioEmbedName").value = value.name || "";
+  document.getElementById("studioEmbedTitle").value = value.title || "";
+  document.getElementById("studioEmbedDescription").value = value.description || "";
+  document.getElementById("studioEmbedColor").value = value.color ? "#" + value.color : "#5865f2";
+  document.getElementById("studioEmbedImage").value = value.image_url || "";
+  document.getElementById("studioEmbedThumbnail").value = value.thumbnail_url || "";
+  document.getElementById("studioEmbedFooter").value = value.footer || "";
+  document.getElementById("studioEmbedTimestamp").checked = Boolean(value.use_timestamp);
+  renderStudioEmbed();
+}
+
+async function loadStudio(guildId) {
+  if (!guildId) return;
+  try {
+    const data = await (await apiFetch("/api/guilds/" + guildId + "/embeds")).json();
+    studioEmbeds = data.embeds || [];
+    const select = document.getElementById("studioEmbedSelect");
+    select.replaceChildren();
+    const blank = document.createElement("option"); blank.value = ""; blank.textContent = "New embed"; select.appendChild(blank);
+    for (const row of studioEmbeds) {
+      const option = document.createElement("option"); option.value = row.name; option.textContent = row.name; select.appendChild(option);
+    }
+    loadStudioEmbed(studioEmbeds[0]);
+  } catch (e) { showLoadError(e); }
+}
+
+async function saveStudioEmbed() {
+  const name = document.getElementById("studioEmbedName").value.trim();
+  if (!name) return toast("Enter an embed name");
+  const payload = studioEmbedPayload();
+  try {
+    const exists = studioEmbeds.some(row => row.name === name);
+    if (!exists) await apiFetch("/api/guilds/" + currentGuildId + "/embeds", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name}),
+    });
+    await apiFetch("/api/guilds/" + currentGuildId + "/embeds/" + encodeURIComponent(name), {
+      method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+    });
+    toast("Embed saved"); await loadStudio(currentGuildId);
+  } catch (e) { showLoadError(e); }
+}
+
+async function deleteStudioEmbed() {
+  const name = document.getElementById("studioEmbedName").value.trim();
+  if (!name) return;
+  try {
+    await apiFetch("/api/guilds/" + currentGuildId + "/embeds/" + encodeURIComponent(name), {method: "DELETE"});
+    toast("Embed deleted"); await loadStudio(currentGuildId);
+  } catch (e) { showLoadError(e); }
+}
+
+function renderStudioComponent() {
+  const output = document.getElementById("studioComponentPreview");
+  try {
+    const value = JSON.parse(document.getElementById("studioComponentDefinition").value || "{}");
+    output.textContent = JSON.stringify(value, null, 2);
+  } catch (e) {
+    output.textContent = "Invalid JSON: " + e.message;
+  }
+}
+
+async function saveStudioComponent() {
+  const name = document.getElementById("studioComponentName").value.trim();
+  try {
+    const definition = JSON.parse(document.getElementById("studioComponentDefinition").value || "{}");
+    await apiFetch("/api/guilds/" + currentGuildId + "/components", {
+      method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name, definition}),
+    });
+    toast("Component definition saved");
+  } catch (e) { showLoadError(e); }
+}
+
 async function saveFeatures(payload) {
   if (!currentGuildId) return;
   try {
@@ -847,7 +947,7 @@ document.getElementById("refreshDashboardButton").addEventListener("click", asyn
   if (!currentGuildId) return;
   const button = document.getElementById("refreshDashboardButton");
   button.disabled = true;
-  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadAnalytics(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId), loadFeatures(currentGuildId)]);
+  await Promise.allSettled([loadOverview(currentGuildId), loadGrowthChart(currentGuildId), loadAnalytics(currentGuildId), loadLeaderboard(currentGuildId), loadMusicLeaderboard(currentGuildId), loadMusicLog(currentGuildId), loadMusicInsights(currentGuildId), loadRecentJoins(currentGuildId), loadConfig(currentGuildId), loadFeatures(currentGuildId), loadStudio(currentGuildId)]);
   button.disabled = false;
   toast("Dashboard refreshed just now");
 });
@@ -856,6 +956,19 @@ document.getElementById("commandCategory").addEventListener("change", filterComm
 document.getElementById("growthPeriod").addEventListener("change", () => loadGrowthChart(currentGuildId));
 
 document.getElementById("searchModerationHistory")?.addEventListener("click", loadModerationHistory);
+document.getElementById("studioEmbedSelect")?.addEventListener("change", event => {
+  loadStudioEmbed(studioEmbeds.find(row => row.name === event.target.value));
+});
+["studioEmbedTitle", "studioEmbedDescription", "studioEmbedColor", "studioEmbedImage", "studioEmbedThumbnail", "studioEmbedFooter", "studioEmbedTimestamp"].forEach(id => {
+  document.getElementById(id)?.addEventListener("input", renderStudioEmbed);
+  document.getElementById(id)?.addEventListener("change", renderStudioEmbed);
+});
+document.getElementById("studioEmbedSave")?.addEventListener("click", saveStudioEmbed);
+document.getElementById("studioEmbedDelete")?.addEventListener("click", deleteStudioEmbed);
+document.getElementById("studioComponentDefinition")?.addEventListener("input", renderStudioComponent);
+document.getElementById("studioComponentSave")?.addEventListener("click", saveStudioComponent);
+
+
 
 document.querySelectorAll("[data-save-feature]").forEach(button => {
   button.addEventListener("click", () => {
