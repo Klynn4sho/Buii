@@ -55,16 +55,22 @@ def _risk_color(account_age_days: int) -> discord.Color:
 async def saved_embed_autocomplete(interaction: discord.Interaction, current: str):
     if not interaction.guild:
         return []
-    rows = await database.async_list_custom_embeds(interaction.guild.id)
+    try:
+        rows = await database.async_list_custom_embeds(interaction.guild.id)
+        names = [
+            str((row.get("name") if hasattr(row, "get") else row[0]) or "").strip()
+            for row in rows
+        ]
+    except Exception:
+        logger.exception("Saved embed autocomplete lookup failed for guild %s", interaction.guild.id)
+        names = []
     query = (current or "").strip().casefold()
-    choices = []
-    for row in rows:
-        name = str(row.get("name") or "").strip()
-        if name and re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name) and (
-            not query or query in name.casefold()
-        ):
-            choices.append(app_commands.Choice(name=name, value=name))
-    return choices[:25]
+    return [
+        app_commands.Choice(name=name, value=name)
+        for name in names
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name)
+        and (not query or query in name.casefold())
+    ][:25]
 
 
 class GrowthCog(commands.Cog, name="GrowthCog"):
