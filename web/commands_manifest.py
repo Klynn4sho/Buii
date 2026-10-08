@@ -48,6 +48,7 @@ COMMANDS = [
     # --- Server information ---
     {"name": "stickmessage", "aliases": ["sm"], "category": "server", "description": "Create or replace a sticky message in the current channel."},
     {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Configure automatic one-boost and two-plus-boost roles."},
+    {"name": "embed", "aliases": ["embeds"], "category": "server", "description": "Create, edit, preview, and delete reusable named embeds."},
     {"name": "welcome", "category": "server", "description": "Configure text, embed, or component welcome messages."},
     {"name": "leave", "aliases": ["goodbye"], "category": "server", "description": "Configure text, embed, or component leave messages."},
     {"name": "boosterrole", "aliases": ["br"], "category": "server", "description": "Manage personal booster roles and hierarchy anchors."},
