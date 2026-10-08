@@ -170,6 +170,35 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("/api/guilds/<guild_id>/features", api)
         self.assertIn("/api/guilds/<guild_id>/moderation-history", api)
 
+    def test_music_utilities_are_single_source_and_parse_deezer_links(self):
+        music = (ROOT / "core" / "music_utils.py").read_text()
+        self.assertEqual(music.count("def find_music_link("), 1)
+        self.assertIn('re.search(r"/track/(\\d+)", url)', music)
+
+    def test_embed_configuration_validates_and_checks_saved_rows(self):
+        api = (ROOT / "web" / "api.py").read_text()
+        growth = (ROOT / "cogs" / "growth.py").read_text()
+        self.assertIn("_validate_embed_patch", api)
+        self.assertIn("Embed not found.", api)
+        self.assertIn("async_get_custom_embed", growth)
+        self.assertIn("Saved embed", growth)
+
+    def test_pool_release_resets_transactions(self):
+        pool = (ROOT / "core" / "db" / "pool.py").read_text()
+        self.assertIn("conn.rollback()", pool)
+        self.assertIn("db_pool.putconn(conn, close=close)", pool)
+
+    def test_layout_summaries_use_real_newlines(self):
+        for relative in ("cogs/server_features.py", "cogs/moderation.py"):
+            source = (ROOT / relative).read_text()
+            self.assertNotIn('SimpleLayout("\\\\n".join(lines))', source)
+            self.assertIn('SimpleLayout("\\n".join(lines))', source)
+
+    def test_manifest_has_no_duplicate_command_names(self):
+        manifest = (ROOT / "web" / "commands_manifest.py").read_text()
+        names = re.findall(r'\{"name": "([^"]+)"', manifest)
+        self.assertEqual(len(names), len(set(names)))
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
