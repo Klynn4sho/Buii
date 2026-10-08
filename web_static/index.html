@@ -199,29 +199,42 @@
             <p>Build reusable embeds and Components V2 definitions in a dedicated workspace without crowding server configuration.</p>
           </div>
         </div>
-                <div class="automation-grid editor-grid" id="studioGrid">
-          <div class="automation-card">
-            <div class="automation-icon">🧩</div>
-            <div class="automation-content">
-              <div class="automation-heading"><div><h2>Embed Studio</h2><span class="automation-status">Discohook-style preview</span></div></div>
+                <div class="editor-switcher" role="tablist" aria-label="Editor type">
+          <button class="editor-switch active" type="button" role="tab" aria-selected="true" data-editor-mode="embed">Embeds</button>
+          <button class="editor-switch" type="button" role="tab" aria-selected="false" data-editor-mode="component">Components</button>
+        </div>
+
+        <div class="editor-panel active" id="editor-embed-panel">
+          <div class="editor-split">
+            <section class="editor-controls">
+              <div class="editor-heading"><span class="editor-kicker">MESSAGE DESIGNER</span><h2>Embed editor</h2><p>Design a reusable Discord embed and preview it live.</p></div>
               <div class="config-field"><select id="studioEmbedSelect"><option value="">New embed</option></select><input id="studioEmbedName" maxlength="16" placeholder="embed_name"></div>
-              <input id="studioEmbedTitle" placeholder="Title"><textarea id="studioEmbedDescription" placeholder="Description"></textarea>
+              <input id="studioEmbedTitle" placeholder="Title">
+              <textarea id="studioEmbedDescription" placeholder="Description"></textarea>
               <div class="config-field"><input id="studioEmbedColor" placeholder="#5865f2"><input id="studioEmbedImage" placeholder="Image CDN URL"></div>
               <div class="config-field"><input id="studioEmbedThumbnail" placeholder="Thumbnail CDN URL"><input id="studioEmbedFooter" placeholder="Footer"></div>
-              <label><input type="checkbox" id="studioEmbedTimestamp"> Timestamp</label>
-              <div id="studioEmbedPreview" class="card"></div>
-              <button class="small-button" id="studioEmbedSave">Save embed</button><button class="small-button" id="studioEmbedDelete">Delete embed</button>
-            </div>
+              <label class="editor-check"><input type="checkbox" id="studioEmbedTimestamp"> Timestamp</label>
+              <div class="editor-actions"><button class="small-button" id="studioEmbedSave">Save embed</button><button class="small-button danger-button" id="studioEmbedDelete">Delete embed</button></div>
+            </section>
+            <section class="editor-preview">
+              <div class="editor-preview-header"><span>LIVE PREVIEW</span><span class="preview-status">Discord message</span></div>
+              <div id="studioEmbedPreview" class="studio-discord-preview"></div>
+            </section>
           </div>
-          <div class="automation-card">
-            <div class="automation-icon">⚙</div>
-            <div class="automation-content">
-              <div class="automation-heading"><div><h2>Component Studio</h2><span class="automation-status">Website-only Components V2 builder</span></div></div>
+        </div>
+
+        <div class="editor-panel" id="editor-component-panel" hidden>
+          <div class="editor-split">
+            <section class="editor-controls">
+              <div class="editor-heading"><span class="editor-kicker">COMPONENTS V2</span><h2>Component editor</h2><p>Define the message structure on the left and inspect the JSON preview on the right.</p></div>
               <input id="studioComponentName" maxlength="32" placeholder="component_name">
               <textarea id="studioComponentDefinition" rows="12" placeholder='{"items":[{"type":"text","content":"Hello"}]}'></textarea>
-              <pre id="studioComponentPreview"></pre>
-              <button class="small-button" id="studioComponentSave">Save component</button>
-            </div>
+              <div class="editor-actions"><button class="small-button" id="studioComponentSave">Save component</button></div>
+            </section>
+            <section class="editor-preview">
+              <div class="editor-preview-header"><span>LIVE PREVIEW</span><span class="preview-status">Components V2 JSON</span></div>
+              <pre id="studioComponentPreview" class="studio-component-preview"></pre>
+            </section>
           </div>
         </div>
       </section>
