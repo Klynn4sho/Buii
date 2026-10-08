@@ -15,6 +15,7 @@ the dashboard can never drift out of sync with each other.
 import csv
 import functools
 import io
+import json
 import logging
 import re
 import secrets
@@ -649,3 +650,74 @@ def moderation_history(guild_id):
         }
         for row in rows
     ]})
+
+
+@bp.route("/api/guilds/<guild_id>/embeds")
+@guild_access_required
+def get_embeds(guild_id):
+    rows = database._raw_list_custom_embeds(int(guild_id))
+    return jsonify({"embeds": [dict(row) for row in rows]})
+
+
+@bp.route("/api/guilds/<guild_id>/embeds", methods=["POST"])
+@guild_access_required
+def create_embed(guild_id):
+    body = request.get_json(silent=True) or {}
+    name = str(body.get("name", "")).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name):
+        return jsonify({"error": "Embed names must be 1–16 characters with no spaces."}), 400
+    if len(database._raw_list_custom_embeds(int(guild_id))) >= 5:
+        return jsonify({"error": "This server has reached the five-embed limit."}), 400
+    if not database._raw_create_custom_embed(int(guild_id), name):
+        return jsonify({"error": "That embed already exists."}), 409
+    return jsonify({"ok": True, "name": name}), 201
+
+
+@bp.route("/api/guilds/<guild_id>/embeds/<name>", methods=["PATCH"])
+@guild_access_required
+def patch_embed(guild_id, name):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name):
+        return jsonify({"error": "Invalid embed name."}), 400
+    body = request.get_json(silent=True) or {}
+    allowed = {
+        "title", "description", "color", "url", "image_url", "thumbnail_url",
+        "footer", "footer_icon_url", "author_name", "author_icon_url",
+        "use_timestamp",
+    }
+    try:
+        for field, value in body.items():
+            if field in allowed:
+                database._raw_update_custom_embed(int(guild_id), name, field, value)
+        return jsonify({"ok": True})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@bp.route("/api/guilds/<guild_id>/embeds/<name>", methods=["DELETE"])
+@guild_access_required
+def delete_embed(guild_id, name):
+    deleted = database._raw_delete_custom_embed(int(guild_id), name)
+    return jsonify({"ok": deleted})
+
+
+@bp.route("/api/guilds/<guild_id>/components")
+@guild_access_required
+def get_components(guild_id):
+    rows = database._raw_list_custom_components(int(guild_id))
+    return jsonify({"components": [dict(row) for row in rows]})
+
+
+@bp.route("/api/guilds/<guild_id>/components", methods=["PUT"])
+@guild_access_required
+def put_component(guild_id):
+    body = request.get_json(silent=True) or {}
+    name = str(body.get("name", "")).strip()
+    definition = body.get("definition")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
+        return jsonify({"error": "Component names must be 1–32 characters with no spaces."}), 400
+    if not isinstance(definition, dict):
+        return jsonify({"error": "Component definition must be an object."}), 400
+    if len(json.dumps(definition)) > 20000:
+        return jsonify({"error": "Component definition is too large."}), 400
+    database._raw_upsert_custom_component(int(guild_id), name, json.dumps(definition))
+    return jsonify({"ok": True, "name": name})
