@@ -305,7 +305,10 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
         rows = await database.async_list_custom_embeds(interaction.guild.id)
         await self._app_send(
             interaction,
-            "Embeds: " + (", ".join(row["name"] for row in rows) if rows else "none"),
+            view=SimpleLayout(
+                "## EMBEDS\n"
+                + ("\n".join("- " + row["name"] for row in rows) if rows else "No embeds created.")
+            ),
             ephemeral=True,
         )
 
