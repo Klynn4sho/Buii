@@ -67,6 +67,34 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             await ctx.send(view=notice("This command can only be used in a server."), ephemeral=True)
             return
         text = message.strip()
+        if text.casefold() == "list":
+            lines = ["STICKY MESSAGES"]
+            default_channel_id = await database.async_get_sticky_channel(ctx.guild.id)
+            for slot in range(1, 6):
+                channel_id = await database.async_get_sticky_slot_channel(ctx.guild.id, slot) or default_channel_id
+                channel = ctx.guild.get_channel(channel_id) if channel_id else None
+                sticky = await self._get_sticky(ctx.guild.id, channel.id, slot) if channel else None
+                if sticky:
+                    lines.append(f"Slot {slot}: {channel.mention} · {sticky['content'][:80]}")
+            await ctx.send(view=SimpleLayout("\n".join(lines)), ephemeral=bool(ctx.interaction))
+            return
+        if text.casefold().startswith("delete"):
+            parts = text.split()
+            if len(parts) != 2 or not parts[1].isdigit() or not 1 <= int(parts[1]) <= 5:
+                await ctx.send(view=notice("Use sm delete 1 through sm delete 5."), ephemeral=True)
+                return
+            slot = int(parts[1])
+            target_id = await database.async_get_sticky_slot_channel(ctx.guild.id, slot)
+            target_id = target_id or await database.async_get_sticky_channel(ctx.guild.id)
+            target = ctx.guild.get_channel(target_id) if target_id else ctx.channel
+            sticky = await self._get_sticky(ctx.guild.id, target.id, slot)
+            if sticky:
+                await self._delete_sticky_message(target, sticky)
+                await database.async_clear_sticky_slot(ctx.guild.id, target.id, slot)
+            self._sticky_cache.pop((ctx.guild.id, target.id, slot), None)
+            await ctx.send(view=notice(f"Sticky message {slot} deleted."), ephemeral=True)
+            return
+
         if not text:
             await ctx.send(view=notice("Use sm <message>, sm 2 <message>, sm channel #channel, or sm off."), ephemeral=True)
             return
@@ -285,6 +313,33 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         if member.premium_since and config:
             await self._sync_member(member, config)
         await ctx.send(view=notice(f"Created and linked {role.mention} for you."), ephemeral=True)
+
+    @boosterrole.command(name="list", description="List linked personal booster roles.")
+    @has_mod_permission()
+    async def boosterrole_list(self, ctx: commands.Context):
+        assignments = await database.async_get_booster_role_assignments(ctx.guild.id)
+        lines = ["BOOSTER ROLE ASSIGNMENTS"]
+        for assignment in assignments:
+            member = ctx.guild.get_member(int(assignment["user_id"]))
+            role = self._role(ctx.guild, assignment.get("role_id"))
+            if member and role:
+                lines.append(f"- {member.display_name}: {role.mention}")
+        await ctx.send(view=SimpleLayout("\\n".join(lines)), ephemeral=bool(ctx.interaction))
+
+    @boosterrole.command(name="delete", aliases=["remove", "del"], description="Delete and unlink a member's personal booster role.")
+    @has_mod_permission()
+    async def boosterrole_delete(self, ctx: commands.Context, member: discord.Member):
+        assignment = await database.async_get_booster_role_assignment(ctx.guild.id, member.id)
+        role = self._role(ctx.guild, assignment.get("role_id") if assignment else None)
+        if role and role in member.roles:
+            await member.remove_roles(role, reason="Personal booster role deleted")
+        if role:
+            try:
+                await role.delete(reason="Personal booster role deleted")
+            except discord.HTTPException:
+                logger.exception("Could not delete personal booster role")
+        await database.async_delete_booster_role_assignment(ctx.guild.id, member.id)
+        await ctx.send(view=notice(f"Deleted {member.mention}'s linked booster role."), ephemeral=True)
 
     @boosterrole.command(name="include", description="Link a member's existing personal role to their booster status.")
     @has_mod_permission()
