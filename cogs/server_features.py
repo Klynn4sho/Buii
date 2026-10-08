@@ -324,7 +324,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             role = self._role(ctx.guild, assignment.get("role_id"))
             if member and role:
                 lines.append(f"- {member.display_name}: {role.mention}")
-        await ctx.send(view=SimpleLayout("\\n".join(lines)), ephemeral=bool(ctx.interaction))
+        await ctx.send(view=SimpleLayout("\n".join(lines)), ephemeral=bool(ctx.interaction))
 
     @boosterrole.command(name="delete", aliases=["remove", "del"], description="Delete and unlink a member's personal booster role.")
     @has_mod_permission()
