@@ -55,11 +55,15 @@ async def saved_embed_autocomplete(interaction: discord.Interaction, current: st
     if not interaction.guild:
         return []
     rows = await database.async_list_custom_embeds(interaction.guild.id)
-    query = (current or "").casefold()
-    return [
-        app_commands.Choice(name=row["name"], value=row["name"])
-        for row in rows if not query or query in row["name"].casefold()
-    ][:25]
+    query = (current or "").strip().casefold()
+    choices = []
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if name and re.fullmatch(r"[A-Za-z0-9_-]{1,16}", name) and (
+            not query or query in name.casefold()
+        ):
+            choices.append(app_commands.Choice(name=name, value=name))
+    return choices[:25]
 
 
 class GrowthCog(commands.Cog, name="GrowthCog"):
@@ -490,7 +494,9 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             ctx.author.name, ctx.author.id, "TESTCODE", account_age_days, alert_status,
             ctx.guild.member_count, _risk_color(account_age_days).to_rgb(),
         )
-        ping_text = " · ".join(part for part in (alert_role_mention, f"User: {ctx.author.display_name}") if part)
+        # Keep the preview consistent with real join alerts: show and allow
+        # the actual user mention instead of plain display-name text.
+        ping_text = " · ".join(part for part in (alert_role_mention, ctx.author.mention) if part)
         view = JoinAlertView(
             discord.File(fp=card_buf, filename=f"test-join-{ctx.author.id}.png"),
             ping_text, ctx.author.id, ctx.author.id, "TESTCODE",
@@ -498,7 +504,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         )
         await ctx.send(
             view=view, file=view.file,
-            allowed_mentions=discord.AllowedMentions(users=False, roles=True),
+            allowed_mentions=discord.AllowedMentions(users=True, roles=True),
         )
 
     @commands.hybrid_command(name="analytics", aliases=["an", "growthreport"], description="Show reliable growth, retention, risk, and inviter analytics.")
