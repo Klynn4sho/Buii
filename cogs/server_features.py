@@ -57,7 +57,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     @commands.hybrid_command(
         name="stickmessage",
         aliases=["sm"],
-        description="Create or replace the sticky message in the current channel. Use off to disable it.",
+        description="Set or replace the sticky message in the current channel. Run it again with new text to change it; use off to disable it.",
     )
     @has_mod_permission()
     @app_commands.describe(message="Message to keep at the bottom of this channel, or off to disable it")
@@ -209,6 +209,31 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         await ctx.send(view=notice(
             f"Configured 1-boost roles above {one_base.mention} and 2+ boost roles above {two_base.mention}."
         ), ephemeral=True)
+
+    @boosterrole.command(name="create", description="Create and link a personal booster role for a member.")
+    @has_mod_permission()
+    @app_commands.describe(member="Member who will receive the personal role", name="Optional role name")
+    async def boosterrole_create(
+        self, ctx: commands.Context, member: discord.Member, *, name: str = None
+    ):
+        if not ctx.guild:
+            return
+        existing = await database.async_get_booster_role_assignment(ctx.guild.id, member.id)
+        if existing and self._role(ctx.guild, existing.get("role_id")):
+            await ctx.send(view=notice(f"{member.mention} already has a linked booster role."), ephemeral=True)
+            return
+        role_name = (name or f"{member.display_name} Booster").strip()
+        if not role_name:
+            role_name = f"{member.display_name} Booster"
+        role = await ctx.guild.create_role(
+            name=role_name[:100],
+            reason=f"Personal booster role for {member}",
+        )
+        await database.async_set_booster_role_assignment(ctx.guild.id, member.id, role.id)
+        config = await database.async_get_booster_role_config(ctx.guild.id)
+        if member.premium_since and config:
+            await self._sync_member(member, config)
+        await ctx.send(view=notice(f"Created and linked {role.mention} for {member.mention}."), ephemeral=True)
 
     @boosterrole.command(name="include", description="Link a member's existing personal role to their booster status.")
     @has_mod_permission()
