@@ -34,7 +34,10 @@ class AdminCog(commands.Cog, name="AdminCog"):
                 await ctx.defer()
             prefix = await database.async_get_prefix(ctx.guild.id) if ctx.guild else DEFAULT_PREFIX
             view = HelpView(self.bot, ctx.author, prefix)
-            view.sent_message = await ctx.send(view=view)
+            if ctx.interaction:
+                view.sent_message = await ctx.interaction.followup.send(view=view, wait=True)
+            else:
+                view.sent_message = await ctx.send(view=view)
         except Exception as e:
             logger.exception("[help] operation failed")
             # Keep help usable even if a newly added command has malformed
@@ -50,10 +53,17 @@ class AdminCog(commands.Cog, name="AdminCog"):
                     "or /command.\n\n"
                     + " · ".join(commands_list)
                 )
-                await ctx.send(view=SimpleLayout(fallback))
+                if ctx.interaction and ctx.interaction.response.is_done():
+                    await ctx.interaction.followup.send(view=SimpleLayout(fallback), ephemeral=True)
+                else:
+                    await ctx.send(view=SimpleLayout(fallback))
             except Exception:
                 try:
-                    await ctx.send(view=notice("❌ Couldn't open the help menu — try again in a moment."))
+                    message = notice("❌ Couldn't open the help menu — try again in a moment.")
+                    if ctx.interaction and ctx.interaction.response.is_done():
+                        await ctx.interaction.followup.send(view=message, ephemeral=True)
+                    else:
+                        await ctx.send(view=message)
                 except Exception:
                     logger.debug("Non-fatal exception suppressed", exc_info=True)
 
