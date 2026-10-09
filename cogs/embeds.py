@@ -51,10 +51,11 @@ class EmbedsCog(commands.Cog, name="EmbedsCog"):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        await asyncio.gather(
-            *(_refresh_embed_name_cache(guild.id) for guild in self.bot.guilds),
-            return_exceptions=True,
-        )
+        # Avoid a simultaneous database checkout per guild at startup. The
+        # bot and dashboard share a small pool on free-tier hosting, so refresh
+        # each guild cache sequentially instead of exhausting all pool slots.
+        for guild in self.bot.guilds:
+            await _refresh_embed_name_cache(guild.id)
 
     slash_embed = app_commands.Group(name="embed", description="Create and manage reusable embeds.")
     slash_edit = app_commands.Group(
