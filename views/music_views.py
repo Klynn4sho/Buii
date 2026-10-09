@@ -21,7 +21,6 @@ import math
 import re
 import io
 import subprocess
-import wave
 
 import discord
 from discord import ui
@@ -83,18 +82,28 @@ def _voice_waveform(pcm: bytes, points: int = 256) -> str:
     return base64.b64encode(bytes(waveform)).decode("ascii")
 
 
-def _prepare_voice_preview(data: bytes, section: str) -> tuple[bytes, bytes, float, str]:
-    """Select a 10-second section and build its WAV fallback and Discord voice audio."""
+def _transcode_voice_preview(data: bytes) -> tuple[bytes, float, str]:
+    """Convert arbitrary preview audio into Discord's OGG/Opus voice format."""
     try:
         import imageio_ffmpeg
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     except Exception as exc:
         raise VoiceMessageUnavailable("FFmpeg is not available") from exc
 
-    def run_ffmpeg(args: list[str], audio: bytes) -> bytes:
+    def run_ffmpeg(output_args: list[str]) -> bytes:
         result = subprocess.run(
-            [ffmpeg, "-hide_banner", "-loglevel", "error", *args, "pipe:1"],
-            input=audio,
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                "pipe:0",
+                "-vn",
+                *output_args,
+                "pipe:1",
+            ],
+            input=data,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=45,
@@ -102,179 +111,65 @@ def _prepare_voice_preview(data: bytes, section: str) -> tuple[bytes, bytes, flo
         )
         if result.returncode != 0 or not result.stdout:
             error = result.stderr.decode("utf-8", errors="replace").strip()[:240]
-            raise VoiceMessageUnavailable(error or "FFmpeg could not process the preview")
+            raise VoiceMessageUnavailable(error or "FFmpeg could not decode the preview")
         return result.stdout
 
-    pcm = run_ffmpeg(
-        ["-i", "pipe:0", "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le"],
-        data,
-    )
-    sample_count = len(pcm) // 2
-    if sample_count == 0:
-        raise VoiceMessageUnavailable("Preview contains no audio samples")
-
-    segment_samples = min(sample_count, 10 * 48000)
-    section = section if section in {"start", "middle", "end"} else "middle"
-    if section == "start":
-        start_sample = 0
-    elif section == "end":
-        start_sample = sample_count - segment_samples
-    else:
-        start_sample = (sample_count - segment_samples) // 2
-    segment_pcm = pcm[start_sample * 2:(start_sample + segment_samples) * 2]
-    duration = len(segment_pcm) / (48000 * 2)
-
-    ogg = run_ffmpeg(
-        [
-            "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", "pipe:0",
-            "-c:a", "libopus", "-b:a", "32k", "-f", "ogg",
-        ],
-        segment_pcm,
-    )
-    wav_buffer = io.BytesIO()
-    with wave.open(wav_buffer, "wb") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(48000)
-        wav_file.writeframes(segment_pcm)
-    return wav_buffer.getvalue(), ogg, duration, _voice_waveform(segment_pcm)
+    ogg = run_ffmpeg(["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+    pcm = run_ffmpeg(["-ac", "1", "-ar", "48000", "-f", "s16le"])
+    duration = len(pcm) / (48000 * 2)
+    return ogg, duration, _voice_waveform(pcm)
 
 
-class PreviewSectionButton(ui.Button):
-    def __init__(self, section: str, label: str):
-        super().__init__(label=label, style=discord.ButtonStyle.secondary)
-        self.section = section
+async def _send_voice_message(
+    session,
+    token: str,
+    channel_id: int,
+    filename: str,
+    audio: bytes,
+    duration: float,
+    waveform: str,
+) -> None:
+    """Use Discord's attachment upload endpoint to create a voice-message bubble."""
+    api = f"https://discord.com/api/v10/channels/{channel_id}"
+    auth = {"Authorization": f"Bot {token}"}
 
-    async def callback(self, interaction: discord.Interaction):
-        await _send_preview_section(interaction, self.view, self.section)
+    async with session.post(
+        f"{api}/attachments",
+        headers={**auth, "Content-Type": "application/json"},
+        json={"files": [{"filename": filename, "file_size": len(audio), "id": "0"}]},
+    ) as response:
+        if response.status != 200:
+            raise VoiceMessageUnavailable(f"attachment reservation failed ({response.status})")
+        reservation = await response.json()
 
-
-class PreviewSectionView(ui.View):
-    def __init__(self, guild_id: int, song_id: int, song: dict,
-                 source_button, source_message, source_view):
-        super().__init__(timeout=90)
-        self.guild_id = guild_id
-        self.song_id = song_id
-        self.song = song
-        self.source_button = source_button
-        self.source_message = source_message
-        self.source_view = source_view
-        self.add_item(PreviewSectionButton("start", "Start · 0:00"))
-        self.add_item(PreviewSectionButton("middle", "Middle"))
-        self.add_item(PreviewSectionButton("end", "End"))
-
-
-async def _send_preview_section(
-    interaction: discord.Interaction,
-    picker: PreviewSectionView,
-    section: str,
-):
     try:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        song = picker.song
-        preview_url = song.get("preview_url") if song else None
-        if not preview_url:
-            await interaction.edit_original_response(
-                view=notice("❌ No audio preview is available for this track.")
-            )
-            return
+        upload = reservation["attachments"][0]
+        async with session.put(
+            upload["upload_url"],
+            data=audio,
+            headers={"Content-Type": "audio/ogg; codecs=opus"},
+        ) as response:
+            if response.status not in {200, 201, 204}:
+                raise VoiceMessageUnavailable(f"audio upload failed ({response.status})")
 
-        session = getattr(interaction.client, "http_session", None)
-        if session is None:
-            raise RuntimeError("HTTP session is unavailable")
-
-        canonical_preview_url = await fetch_canonical_preview(
-            session,
-            song.get("url") if song else None,
-            song.get("title") if song else None,
-            song.get("artist") if song else None,
-        )
-        if canonical_preview_url:
-            preview_url = canonical_preview_url
-
-        async with session.get(preview_url) as response:
-            if response.status != 200:
-                raise RuntimeError(f"preview download returned HTTP {response.status}")
-            content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-            if content_type in {"text/html", "application/json", "text/plain"}:
-                raise RuntimeError(f"preview URL returned {content_type}, not audio")
-            data = await response.read()
-
-        if not data:
-            raise RuntimeError("preview download was empty")
-        if len(data) > 10 * 1024 * 1024:
-            await interaction.edit_original_response(
-                view=notice("❌ That preview is too large to send.")
-            )
-            return
-
-        wav_data, voice_data, duration, waveform = await asyncio.to_thread(
-            _prepare_voice_preview, data, section
-        )
-        if not await database.claim_preview(picker.guild_id, picker.song_id):
-            if picker.source_button:
-                picker.source_button.disabled = True
-            if picker.source_message and picker.source_view:
-                try:
-                    await picker.source_message.edit(view=picker.source_view)
-                except Exception:
-                    logger.debug("Could not disable used preview button", exc_info=True)
-            await interaction.edit_original_response(
-                view=notice("⚠️ This preview has already been used.")
-            )
-            return
-
-        if picker.source_button:
-            picker.source_button.disabled = True
-        if picker.source_message and picker.source_view:
-            try:
-                await picker.source_message.edit(view=picker.source_view)
-            except Exception:
-                logger.debug("Could not disable used preview button", exc_info=True)
-
-        safe_title = re.sub(r"[^A-Za-z0-9._-]+", "-", song.get("title") or "preview")
-        safe_title = safe_title.strip("-._")[:60] or "preview"
-        token = getattr(getattr(interaction.client, "http", None), "token", None)
-        channel_id = getattr(interaction, "channel_id", None)
-        if token and channel_id:
-            try:
-                voice_name = f"{safe_title}-{song['song_number']}-{section}.ogg"
-                await _send_voice_message(
-                    session, token, channel_id, voice_name, voice_data, duration, waveform
-                )
-                await interaction.edit_original_response(
-                    view=notice(f"✅ Sent the {section} 10-second preview as a voice message.")
-                )
-                return
-            except Exception as exc:
-                logger.warning(
-                    "[music] voice-message send unavailable; using WAV attachment fallback: %s",
-                    exc,
-                )
-
-        await interaction.followup.send(
-            file=discord.File(
-                io.BytesIO(wav_data),
-                filename=f"{safe_title}-{song['song_number']}-{section}.wav",
-            ),
-        )
-        await interaction.edit_original_response(
-            view=notice(f"✅ Sent the {section} preview segment.")
-        )
-    except Exception:
-        logger.exception("[music] preview section failed")
-        try:
-            if interaction.response.is_done():
-                await interaction.edit_original_response(
-                    view=notice("❌ Couldn't send the audio preview — try again later.")
-                )
-            else:
-                await interaction.response.send_message(
-                    view=notice("❌ Couldn't send the audio preview — try again later."),
-                    ephemeral=True,
-                )
-        except Exception:
-            logger.debug("Non-fatal exception suppressed", exc_info=True)
+        async with session.post(
+            f"{api}/messages",
+            headers={**auth, "Content-Type": "application/json"},
+            json={
+                "flags": 1 << 13,
+                "attachments": [{
+                    "id": "0",
+                    "filename": filename,
+                    "uploaded_filename": upload["upload_filename"],
+                    "duration_secs": round(duration, 3),
+                    "waveform": waveform,
+                }],
+            },
+        ) as response:
+            if response.status not in {200, 201}:
+                raise VoiceMessageUnavailable(f"voice message creation failed ({response.status})")
+    except KeyError as exc:
+        raise VoiceMessageUnavailable("Discord returned an incomplete upload reservation") from exc
 
 
 class PreviewButton(ui.Button):
@@ -290,34 +185,126 @@ class PreviewButton(ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         try:
-            await interaction.response.defer(ephemeral=True, thinking=True)
             song = await database.get_song(self.guild_id, self.song_id)
-            if not song or not song.get("preview_url"):
-                await interaction.edit_original_response(
-                    view=notice("❌ No audio preview is available for this track.")
+            preview_url = song.get("preview_url") if song else None
+            if not preview_url:
+                await interaction.response.send_message(
+                    view=notice("❌ No audio preview is available for this track."),
+                    ephemeral=True,
                 )
                 return
-            picker = PreviewSectionView(
-                self.guild_id, self.song_id, song, self, interaction.message, self.view
+
+            await interaction.response.send_message(
+                view=notice("⏳ Sending audio preview…"),
+                ephemeral=True,
+            )
+
+            session = getattr(interaction.client, "http_session", None)
+            if session is None:
+                raise RuntimeError("HTTP session is unavailable")
+
+            canonical_preview_url = await fetch_canonical_preview(
+                session,
+                song.get("url") if song else None,
+                song.get("title") if song else None,
+                song.get("artist") if song else None,
+            )
+            if canonical_preview_url:
+                preview_url = canonical_preview_url
+
+            async with session.get(preview_url) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"preview download returned HTTP {response.status}")
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                if content_type in {"text/html", "application/json", "text/plain"}:
+                    raise RuntimeError(f"preview URL returned {content_type}, not audio")
+                data = await response.read()
+
+            extension = {
+                "audio/mpeg": "mp3",
+                "audio/mp3": "mp3",
+                "audio/mp4": "m4a",
+                "audio/x-m4a": "m4a",
+                "audio/aac": "aac",
+                "audio/ogg": "ogg",
+                "audio/opus": "ogg",
+                "audio/wav": "wav",
+            }.get(content_type, "mp3")
+
+            if len(data) > 10 * 1024 * 1024:
+                await interaction.followup.send(
+                    view=notice("❌ That preview is too large to send."),
+                    ephemeral=True,
+                )
+                return
+            if not data:
+                raise RuntimeError("preview download was empty")
+
+            if not await database.claim_preview(self.guild_id, self.song_id):
+                self.disabled = True
+                if interaction.message is not None and self.view is not None:
+                    await interaction.message.edit(view=self.view)
+                await interaction.followup.send(
+                    view=notice("⚠️ This preview has already been used."),
+                    ephemeral=True,
+                )
+                return
+
+            self.disabled = True
+            if interaction.message is not None and self.view is not None:
+                await interaction.message.edit(view=self.view)
+
+            safe_title = re.sub(r"[^A-Za-z0-9._-]+", "-", song.get("title") or "preview")
+            safe_title = safe_title.strip("-._")[:60] or "preview"
+            fallback_name = f"{safe_title}-{song['song_number']}.{extension}"
+
+            # Discord's voice-message flag is not exposed by discord.py's
+            # high-level send() helper, so use the REST upload flow when the
+            # runtime has the optional FFmpeg dependency and bot token.
+            token = getattr(getattr(interaction.client, "http", None), "token", None)
+            channel_id = getattr(interaction, "channel_id", None)
+            voice_error = None
+            if token and channel_id:
+                try:
+                    voice_data, duration, waveform = await asyncio.to_thread(
+                        _transcode_voice_preview, data
+                    )
+                    voice_name = f"{safe_title}-{song['song_number']}.ogg"
+                    await _send_voice_message(
+                        session, token, channel_id, voice_name,
+                        voice_data, duration, waveform,
+                    )
+                    await interaction.edit_original_response(
+                        view=notice("✅ Sent as a voice message."),
+                    )
+                    return
+                except Exception as exc:
+                    voice_error = exc
+                    logger.warning("[music] voice-message send unavailable; using attachment fallback: %s", exc)
+
+            await interaction.followup.send(
+                file=discord.File(io.BytesIO(data), filename=fallback_name),
             )
             await interaction.edit_original_response(
-                content="Choose a 10-second section from the available preview:",
-                view=picker,
+                view=notice("✅ Preview sent."),
             )
         except Exception:
-            logger.exception("[music] preview section picker failed")
+            logger.exception("[music] operation failed")
             try:
                 if interaction.response.is_done():
                     await interaction.edit_original_response(
-                        view=notice("❌ Couldn't open preview sections — try again later.")
+                        view=notice("❌ Couldn't send the audio preview — try again later."),
                     )
                 else:
                     await interaction.response.send_message(
-                        view=notice("❌ Couldn't open preview sections — try again later."),
+                        view=notice("❌ Couldn't send the audio preview — try again later."),
                         ephemeral=True,
                     )
             except Exception:
                 logger.debug("Non-fatal exception suppressed", exc_info=True)
+
+
+
 
 
 class TrackInfoButton(ui.Button):
