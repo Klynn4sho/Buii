@@ -217,6 +217,8 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 pass
             except discord.HTTPException:
                 logger.exception("[growth] Could not warm invite cache guild=%s", guild.id)
+            except Exception:
+                logger.exception("[growth] Unexpected invite-cache startup failure guild=%s", guild.id)
 
         if not self._ready_once:
             self._ready_once = True
@@ -228,6 +230,8 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             self.invites_cache[guild.id] = {inv.code: inv.uses for inv in await guild.invites()}
         except discord.Forbidden:
             pass
+        except Exception:
+            logger.exception("[growth] Could not initialize invite cache for joined guild=%s", guild.id)
 
     @commands.Cog.listener()
     async def on_invite_create(self, invite: discord.Invite):
@@ -447,6 +451,12 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                     else:
                         invite_source = "unknown"
                 except (discord.Forbidden, discord.HTTPException, AttributeError):
+                    invite_source = "unknown"
+                except Exception:
+                    logger.exception(
+                        "[growth] Unexpected vanity-invite lookup failure guild=%s member=%s",
+                        guild.id, member.id,
+                    )
                     invite_source = "unknown"
             elif used_code != "Ambiguous":
                 invite_source = "invite"
