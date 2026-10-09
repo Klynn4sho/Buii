@@ -761,82 +761,132 @@ function renderStudioComponent() {
       empty.textContent = "No items yet. Add text, a separator, a button, or a layout block.";
       itemsHost.appendChild(empty);
     }
-    value.items.forEach((item, index) => {
-      const card = document.createElement("div");
-      card.className = "component-item-card";
-      const header = document.createElement("div");
-      header.className = "component-item-header";
-      header.textContent = (index + 1) + " · " + String(item.type || "text").toUpperCase();
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "component-remove";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", () => {
-        value.items.splice(index, 1);
+    value.items.forEach((item, index) => renderStudioComponentItem(itemsHost, item, value, [index], index + 1));
+  }
+  renderStudioComponentPreview(value);
+}
+
+function renderStudioComponentItem(host, item, value, path, displayIndex) {
+  const card = document.createElement("div");
+  card.className = "component-item-card";
+  const header = document.createElement("div");
+  header.className = "component-item-header";
+  header.textContent = displayIndex + " · " + String(item.type || "text").toUpperCase();
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "component-remove";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", () => {
+    const parent = path.length === 1 ? value : path.slice(0, -1).reduce((node, part) => node.items[part], value);
+    const index = path[path.length - 1];
+    parent.items.splice(index, 1);
+    writeStudioComponentValue(value);
+    renderStudioComponent();
+  });
+  header.appendChild(remove);
+  card.appendChild(header);
+
+  if (item.type !== "separator") {
+    const field = document.createElement(item.type === "button" ? "input" : "textarea");
+    field.value = item.type === "button" ? (item.label || "") : (item.content || "");
+    field.placeholder = item.type === "button" ? "Button label" : "Content";
+    field.addEventListener("input", () => {
+      if (item.type === "button") item.label = field.value;
+      else item.content = field.value;
+      writeStudioComponentValue(value);
+      renderStudioComponentPreview(value);
+    });
+    card.appendChild(field);
+  }
+  if (item.type === "button") {
+    const url = document.createElement("input");
+    url.value = item.url || "";
+    url.placeholder = "Button URL";
+    url.addEventListener("input", () => {
+      item.url = url.value;
+      writeStudioComponentValue(value);
+      renderStudioComponentPreview(value);
+    });
+    card.appendChild(url);
+  }
+  if (item.type === "container") {
+    if (!Array.isArray(item.items)) item.items = [];
+    const nestedToolbar = document.createElement("div");
+    nestedToolbar.className = "component-nested-toolbar";
+    const label = document.createElement("span");
+    label.textContent = "Add inside";
+    nestedToolbar.appendChild(label);
+    for (const type of ["text", "separator", "button"]) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "component-add";
+      add.textContent = type[0].toUpperCase() + type.slice(1);
+      add.addEventListener("click", () => {
+        const defaults = {
+          text: {type: "text", content: "Container text"},
+          separator: {type: "separator"},
+          button: {type: "button", label: "Button", style: "link", url: "https://example.com"},
+        };
+        item.items.push({...defaults[type]});
         writeStudioComponentValue(value);
         renderStudioComponent();
       });
-      header.appendChild(remove);
-      card.appendChild(header);
-      if (item.type !== "separator") {
-        const field = document.createElement(item.type === "button" ? "input" : "textarea");
-        field.value = item.type === "button" ? (item.label || "") : (item.content || "");
-        field.placeholder = item.type === "button" ? "Button label" : "Content";
-        field.addEventListener("input", () => {
-          if (item.type === "button") item.label = field.value;
-          else item.content = field.value;
-          writeStudioComponentValue(value);
-          renderStudioComponentPreview(value);
-        });
-        card.appendChild(field);
-      }
-      if (item.type === "button") {
-        const url = document.createElement("input");
-        url.value = item.url || "";
-        url.placeholder = "Button URL";
-        url.addEventListener("input", () => {
-          item.url = url.value;
-          writeStudioComponentValue(value);
-          renderStudioComponentPreview(value);
-        });
-        card.appendChild(url);
-      }
-      itemsHost.appendChild(card);
-    });
+      nestedToolbar.appendChild(add);
+    }
+    card.appendChild(nestedToolbar);
+    const nestedItems = document.createElement("div");
+    nestedItems.className = "component-nested-items";
+    if (!item.items.length) {
+      const empty = document.createElement("span");
+      empty.className = "component-empty";
+      empty.textContent = "Nothing inside this container yet.";
+      nestedItems.appendChild(empty);
+    } else {
+      item.items.forEach((child, index) =>
+        renderStudioComponentItem(nestedItems, child, value, path.concat(["items", index]), index + 1)
+      );
+    }
+    card.appendChild(nestedItems);
   }
-  renderStudioComponentPreview(value);
+  host.appendChild(card);
+}
+
+function appendStudioComponentPreview(host, item) {
+  const type = String(item.type || "text").toLowerCase();
+  if (type === "separator") {
+    host.appendChild(document.createElement("hr"));
+  } else if (type === "button") {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = item.label || "Button";
+    button.disabled = true;
+    host.appendChild(button);
+  } else if (type === "section") {
+    const section = document.createElement("div");
+    section.className = "component-preview-section";
+    section.textContent = item.content || "Section";
+    host.appendChild(section);
+  } else if (type === "container") {
+    const container = document.createElement("div");
+    container.className = "component-preview-container";
+    if (Array.isArray(item.items) && item.items.length) {
+      item.items.forEach(child => appendStudioComponentPreview(container, child));
+    } else {
+      container.textContent = item.content || "Container";
+    }
+    host.appendChild(container);
+  } else {
+    const text = document.createElement("p");
+    text.textContent = item.content || "Text";
+    host.appendChild(text);
+  }
 }
 
 function renderStudioComponentPreview(value) {
   const visual = document.getElementById("studioComponentVisualPreview");
   if (!visual) return;
   visual.replaceChildren();
-  for (const item of value.items || []) {
-    const type = String(item.type || "text").toLowerCase();
-    if (type === "separator") {
-      visual.appendChild(document.createElement("hr"));
-    } else if (type === "button") {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = item.label || "Button";
-      button.disabled = true;
-      visual.appendChild(button);
-    } else if (type === "section") {
-      const section = document.createElement("div");
-      section.className = "component-preview-section";
-      section.textContent = item.content || "Section";
-      visual.appendChild(section);
-    } else if (type === "container") {
-      const container = document.createElement("div");
-      container.className = "component-preview-container";
-      container.textContent = item.content || "Container";
-      visual.appendChild(container);
-    } else {
-      const text = document.createElement("p");
-      text.textContent = item.content || "Text";
-      visual.appendChild(text);
-    }
-  }
+  (value.items || []).forEach(item => appendStudioComponentPreview(visual, item));
 }
 
 function addStudioComponent(type) {
@@ -846,7 +896,7 @@ function addStudioComponent(type) {
     separator: {type: "separator"},
     button: {type: "button", label: "Button", style: "link", url: "https://example.com"},
     section: {type: "section", content: "Section content"},
-    container: {type: "container", content: "Container content"},
+    container: {type: "container", items: []},
   };
   value.items.push({...defaults[type]});
   writeStudioComponentValue(value);
