@@ -242,6 +242,14 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("function addStudioComponent(type)", js)
         self.assertIn("component-live-preview", html)
 
+    def test_visual_component_builder_hides_raw_json_and_embed_hex(self):
+        html = (ROOT / "web_static" / "index.html").read_text()
+        js = (ROOT / "web_static" / "js" / "app.js").read_text()
+        self.assertIn('id="studioComponentItems"', html)
+        self.assertIn('class="component-json-source" hidden', html)
+        self.assertIn("function renderStudioComponentPreview(value)", js)
+        self.assertIn("--embed-preview-color", js)
+
     def test_python_files_parse(self):
         for path in ROOT.rglob("*.py"):
             if "__pycache__" in path.parts:
