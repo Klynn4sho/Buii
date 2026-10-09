@@ -4014,3 +4014,36 @@ select[hidden] {
     max-width: 100%;
     overflow-wrap: anywhere;
 }
+
+
+/* Final selector behavior: menus float above the grid instead of changing its height. */
+#page-config .config-field {
+    column-gap: 14px;
+    row-gap: 12px;
+}
+#page-config .config-field > button {
+    margin-top: 2px;
+}
+#page-config .custom-select,
+#page-config .automation-card {
+    overflow: visible;
+}
+#page-config .custom-select-menu {
+    position: absolute !important;
+    z-index: 1000 !important;
+    display: none !important;
+    top: calc(100% + 8px);
+    left: 0;
+    right: auto;
+    min-width: 100%;
+    max-height: 280px;
+    overflow-y: auto;
+    box-sizing: border-box;
+    clip: auto !important;
+    white-space: normal !important;
+    border: 1px solid var(--line) !important;
+    box-shadow: 0 16px 35px rgba(0, 0, 0, .38) !important;
+}
+#page-config .custom-select-menu.open {
+    display: grid !important;
+}
