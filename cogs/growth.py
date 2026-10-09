@@ -50,6 +50,29 @@ def _risk_color(account_age_days: int) -> discord.Color:
     return COLOR_SUCCESS
 
 
+def _discord_timestamp(value, style="F"):
+    """Render timestamps in each Discord viewer's local timezone.
+
+    Naive timestamps from the legacy database are UTC.
+    """
+    if isinstance(value, str):
+        raw = value.strip()
+        try:
+            value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                value = datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").replace(
+                    tzinfo=timezone.utc
+                )
+            except ValueError:
+                return raw or "Unknown"
+    if not isinstance(value, datetime):
+        return "Unknown"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return f"<t:{int(value.timestamp())}:{style}>"
+
+
 async def saved_embed_autocomplete(interaction: discord.Interaction, current: str):
     if not interaction.guild:
         return []
@@ -697,14 +720,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         avatar_url = avatar_url or 'https://cdn.discordapp.com/embed/avatars/0.png'
 
         def stamp(value):
-            if isinstance(value, str):
-                try:
-                    value = datetime.strptime(value, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc)
-                except ValueError:
-                    return value
-            if hasattr(value, 'timestamp'):
-                return f'<t:{int(value.timestamp())}:R>'
-            return 'Unknown'
+            return _discord_timestamp(value, "R")
 
         saved_roles = (snapshot or {}).get('roles') or []
         if live_member:
@@ -849,10 +865,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             for row in rows:
                 event = "Joined" if row["event_type"] == "join" else "Left"
                 date = row["event_date"]
-                if hasattr(date, "timestamp"):
-                    date_text = f"<t:{int(date.timestamp())}:R>"
-                else:
-                    date_text = str(date)
+                date_text = (
+                    f"{_discord_timestamp(date, 'F')} · "
+                    f"{_discord_timestamp(date, 'R')}"
+                )
                 details = []
                 if row["event_type"] == "join":
                     if row.get("invite_code"):
