@@ -76,6 +76,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         self.bot = bot
         self.invites_cache: dict[int, dict[str, int]] = {}
         self.invite_locks: dict[int, asyncio.Lock] = {}
+        self.log_channel_cache: dict[int, tuple[float, int | None]] = {}
         self._ready_once = False
 
     async def cog_load(self):
@@ -291,21 +292,47 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
-        await self.snapshot_member(member)
+        try:
+            # Capture the join event immediately; a failed snapshot must not
+            # prevent invite attribution or the visible join alert.
+            await self.snapshot_member(member)
+        except Exception:
+            logger.exception(
+                "[growth] Member snapshot failed immediately after join guild=%s member=%s",
+                guild.id, member.id,
+            )
 
-        log_channel_id = await database.async_get_guild_log_channel(guild.id)
+        loop = asyncio.get_running_loop()
+        cached_log_channel = self.log_channel_cache.get(guild.id)
+        if cached_log_channel and cached_log_channel[0] > loop.time():
+            log_channel_id = cached_log_channel[1]
+        else:
+            try:
+                log_channel_id = await database.async_get_guild_log_channel(guild.id)
+                self.log_channel_cache[guild.id] = (loop.time() + 60, log_channel_id)
+            except Exception:
+                logger.exception(
+                    "[growth] Could not load join-log channel guild=%s; trying #welcome",
+                    guild.id,
+                )
+                log_channel_id = None
+                self.log_channel_cache[guild.id] = (loop.time() + 10, None)
         welcome_channel = (
             guild.get_channel(log_channel_id) if log_channel_id else None
         )
         if not isinstance(welcome_channel, discord.TextChannel):
             welcome_channel = discord.utils.get(guild.text_channels, name="welcome")
 
-        configured_message = await database.async_get_server_message(guild.id, "welcome")
+        try:
+            configured_message = await database.async_get_server_message(guild.id, "welcome")
+        except Exception:
+            logger.exception("[growth] Could not load configured welcome message guild=%s", guild.id)
+            configured_message = None
         if configured_message:
             try:
                 await self._send_configured_message(configured_message, member, "welcome")
-            except discord.HTTPException:
-                logger.exception("Configured welcome message failed")
+            except Exception:
+                logger.exception("[growth] Configured welcome message failed guild=%s member=%s", guild.id, member.id)
 
         now = datetime.now(timezone.utc)
         account_age_days = (now - member.created_at).days
@@ -365,10 +392,15 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             elif used_code != "Ambiguous":
                 invite_source = "invite"
 
-        await database.async_save_join(
-            guild.id, member.id, member.name, inviter, used_code, account_age_days,
-            inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
-        )
+        try:
+            await database.async_save_join(
+                guild.id, member.id, member.name, inviter, used_code, account_age_days,
+                inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
+            )
+        except Exception:
+            # Keep delivery independent from analytics persistence when the DB
+            # is saturated; still send the invite alert with the attribution above.
+            logger.exception("[growth] Could not persist join record guild=%s member=%s", guild.id, member.id)
 
         if not isinstance(welcome_channel, discord.TextChannel):
             logger.warning(
@@ -382,30 +414,37 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
         alert_role_mention = ""
         if account_age_days < 7:
-            alert_role_id = await database.async_get_alert_role(guild.id)
+            try:
+                alert_role_id = await database.async_get_alert_role(guild.id)
+            except Exception:
+                logger.exception("[growth] Could not load alert role guild=%s", guild.id)
+                alert_role_id = None
             if alert_role_id:
                 alert_role = guild.get_role(alert_role_id)
                 if alert_role:
                     alert_role_mention = alert_role.mention + "\n"
 
-        card_buf = await create_join_card(
-            self.bot.http_session, member.display_avatar.url, member.display_name, member.name,
-            member.id, inviter, inviter_id, used_code, account_age_days, alert_status,
-            guild.member_count, _risk_color(account_age_days).to_rgb(),
-        )
-        ping_text = " ".join(part for part in (alert_role_mention.strip(), member.mention) if part)
-        view = JoinAlertView(
-            discord.File(fp=card_buf, filename=f"join-{member.id}.png"),
-            ping_text, member.id, inviter_id, used_code,
-            _risk_color(account_age_days), member.id,
-        )
         try:
+            card_buf = await create_join_card(
+                self.bot.http_session, member.display_avatar.url, member.display_name, member.name,
+                member.id, inviter, inviter_id, used_code, account_age_days, alert_status,
+                guild.member_count, _risk_color(account_age_days).to_rgb(),
+            )
+            ping_text = " ".join(part for part in (alert_role_mention.strip(), member.mention) if part)
+            view = JoinAlertView(
+                discord.File(fp=card_buf, filename=f"join-{member.id}.png"),
+                ping_text, member.id, inviter_id, used_code,
+                _risk_color(account_age_days), member.id,
+            )
             await welcome_channel.send(
                 view=view, file=view.file,
                 allowed_mentions=discord.AllowedMentions(users=True, roles=True),
             )
-        except discord.HTTPException as e:
-            logger.exception("[growth] operation failed")
+        except Exception:
+            logger.exception(
+                "[growth] Join alert delivery failed guild=%s channel=%s member=%s",
+                guild.id, welcome_channel.id, member.id,
+            )
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
@@ -762,7 +801,18 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @commands.hybrid_command(name="setlog", aliases=["sl"], description="Lock incoming join alert notifications to this channel.")
     @has_mod_permission()
     async def setlog(self, ctx: commands.Context):
+        if not isinstance(ctx.channel, discord.TextChannel):
+            await ctx.send(view=notice("Run this command in a normal text channel so I can post join alerts there."), ephemeral=bool(ctx.interaction))
+            return
+        me = ctx.guild.me
+        permissions = ctx.channel.permissions_for(me) if me else None
+        if not permissions or not (
+            permissions.view_channel and permissions.send_messages and permissions.attach_files
+        ):
+            await ctx.send(view=notice("I need View Channel, Send Messages, and Attach Files in this channel before it can be used for join alerts."), ephemeral=bool(ctx.interaction))
+            return
         await database.async_set_guild_log_channel(ctx.guild.id, ctx.channel.id)
+        self.log_channel_cache[ctx.guild.id] = (asyncio.get_running_loop().time() + 60, ctx.channel.id)
         await ctx.send(view=SimpleLayout(f"🎯 **LOG CHANNEL LOCKED**\nJoin notification alerts successfully locked to #{ctx.channel.name}."))
 
     @commands.hybrid_command(name="setalertrole", aliases=["sar"], description="Set the role pinged when a high-risk (new account) join is detected.")
