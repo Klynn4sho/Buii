@@ -112,6 +112,7 @@ async function boot() {
 }
 
 function showLoginGate(errorText) {
+  document.getElementById("authLoading").style.display = "none";
   document.getElementById("app").style.display = "none";
   document.getElementById("loginGate").style.display = "flex";
   const el = document.getElementById("loginError");
@@ -124,6 +125,7 @@ function showLoginGate(errorText) {
 }
 
 function showApp() {
+  document.getElementById("authLoading").style.display = "none";
   document.getElementById("loginGate").style.display = "none";
   document.getElementById("app").style.display = "";
   document.getElementById("profileName").textContent = currentUser.username || "Discord user";
@@ -671,7 +673,9 @@ function renderStudioEmbed() {
   const title = document.createElement("h3"); title.textContent = payload.title || "Untitled embed";
   const body = document.createElement("p"); body.textContent = payload.description || "Embed description";
   const meta = document.createElement("small");
-  meta.textContent = (payload.color ? "#" + payload.color : "#5865f2") + (payload.use_timestamp ? " · timestamp enabled" : "");
+  meta.textContent = payload.use_timestamp ? "Timestamp enabled" : "";
+  const color = /^#?[0-9a-f]{6}$/i.test(payload.color || "") ? "#" + payload.color.replace("#", "") : "";
+  preview.style.setProperty("--embed-preview-color", color || "var(--accent)");
   preview.append(title, body, meta);
 }
 
@@ -728,58 +732,115 @@ async function deleteStudioEmbed() {
   } catch (e) { showLoadError(e); }
 }
 
+function readStudioComponentValue() {
+  const input = document.getElementById("studioComponentDefinition");
+  try {
+    const value = JSON.parse(input.value || '{"items":[]}');
+    if (!Array.isArray(value.items)) value.items = [];
+    return value;
+  } catch {
+    return {items: []};
+  }
+}
+
+function writeStudioComponentValue(value) {
+  document.getElementById("studioComponentDefinition").value = JSON.stringify(value, null, 2);
+}
+
 function renderStudioComponent() {
   const output = document.getElementById("studioComponentPreview");
   const visual = document.getElementById("studioComponentVisualPreview");
-  try {
-    const value = JSON.parse(document.getElementById("studioComponentDefinition").value || "{}");
-    output.textContent = JSON.stringify(value, null, 2);
-    if (visual) {
-      visual.replaceChildren();
-      for (const item of Array.isArray(value.items) ? value.items : []) {
-        const type = String(item.type || "text").toLowerCase();
-        if (type === "separator") {
-          visual.appendChild(document.createElement("hr"));
-        } else if (type === "button") {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.textContent = item.label || "Button";
-          button.disabled = true;
-          visual.appendChild(button);
-        } else if (type === "section") {
-          const section = document.createElement("div");
-          section.className = "component-preview-section";
-          section.textContent = item.content || item.text || "Section";
-          visual.appendChild(section);
-        } else if (type === "container") {
-          const container = document.createElement("div");
-          container.className = "component-preview-container";
-          container.textContent = item.content || item.text || "Container";
-          visual.appendChild(container);
-        } else {
-          const text = document.createElement("p");
-          text.textContent = item.content || item.text || "Text";
-          visual.appendChild(text);
-        }
-      }
+  const itemsHost = document.getElementById("studioComponentItems");
+  const value = readStudioComponentValue();
+  if (output) output.textContent = JSON.stringify(value, null, 2);
+  if (itemsHost) {
+    itemsHost.replaceChildren();
+    if (!value.items.length) {
+      const empty = document.createElement("div");
+      empty.className = "component-empty";
+      empty.textContent = "No items yet. Add text, a separator, a button, or a layout block.";
+      itemsHost.appendChild(empty);
     }
-  } catch (e) {
-    output.textContent = "Invalid JSON — use an object with an items array.";
-    if (visual) {
-      visual.replaceChildren();
-      const error = document.createElement("p");
-      error.className = "component-preview-error";
-      error.textContent = "Fix the JSON on the left to restore the live preview.";
-      visual.appendChild(error);
+    value.items.forEach((item, index) => {
+      const card = document.createElement("div");
+      card.className = "component-item-card";
+      const header = document.createElement("div");
+      header.className = "component-item-header";
+      header.textContent = (index + 1) + " · " + String(item.type || "text").toUpperCase();
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "component-remove";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        value.items.splice(index, 1);
+        writeStudioComponentValue(value);
+        renderStudioComponent();
+      });
+      header.appendChild(remove);
+      card.appendChild(header);
+      if (item.type !== "separator") {
+        const field = document.createElement(item.type === "button" ? "input" : "textarea");
+        field.value = item.type === "button" ? (item.label || "") : (item.content || "");
+        field.placeholder = item.type === "button" ? "Button label" : "Content";
+        field.addEventListener("input", () => {
+          if (item.type === "button") item.label = field.value;
+          else item.content = field.value;
+          writeStudioComponentValue(value);
+          renderStudioComponentPreview(value);
+        });
+        card.appendChild(field);
+      }
+      if (item.type === "button") {
+        const url = document.createElement("input");
+        url.value = item.url || "";
+        url.placeholder = "Button URL";
+        url.addEventListener("input", () => {
+          item.url = url.value;
+          writeStudioComponentValue(value);
+          renderStudioComponentPreview(value);
+        });
+        card.appendChild(url);
+      }
+      itemsHost.appendChild(card);
+    });
+  }
+  renderStudioComponentPreview(value);
+}
+
+function renderStudioComponentPreview(value) {
+  const visual = document.getElementById("studioComponentVisualPreview");
+  if (!visual) return;
+  visual.replaceChildren();
+  for (const item of value.items || []) {
+    const type = String(item.type || "text").toLowerCase();
+    if (type === "separator") {
+      visual.appendChild(document.createElement("hr"));
+    } else if (type === "button") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item.label || "Button";
+      button.disabled = true;
+      visual.appendChild(button);
+    } else if (type === "section") {
+      const section = document.createElement("div");
+      section.className = "component-preview-section";
+      section.textContent = item.content || "Section";
+      visual.appendChild(section);
+    } else if (type === "container") {
+      const container = document.createElement("div");
+      container.className = "component-preview-container";
+      container.textContent = item.content || "Container";
+      visual.appendChild(container);
+    } else {
+      const text = document.createElement("p");
+      text.textContent = item.content || "Text";
+      visual.appendChild(text);
     }
   }
 }
 
 function addStudioComponent(type) {
-  const input = document.getElementById("studioComponentDefinition");
-  let value;
-  try { value = JSON.parse(input.value || "{}"); } catch { value = {}; }
-  if (!Array.isArray(value.items)) value.items = [];
+  const value = readStudioComponentValue();
   const defaults = {
     text: {type: "text", content: "New text"},
     separator: {type: "separator"},
@@ -788,7 +849,7 @@ function addStudioComponent(type) {
     container: {type: "container", content: "Container content"},
   };
   value.items.push({...defaults[type]});
-  input.value = JSON.stringify(value, null, 2);
+  writeStudioComponentValue(value);
   renderStudioComponent();
 }
 
