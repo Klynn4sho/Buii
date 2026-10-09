@@ -162,16 +162,12 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         await ctx.send(view=notice(f"Sticky message {slot} set in {target.mention}."), ephemeral=True)
 
     async def _refresh_sticky_channel(self, guild, channel):
-        default_channel_id, configured_ids = await asyncio.gather(
-            database.async_get_sticky_channel(guild.id),
-            *[
-                database.async_get_sticky_slot_channel(guild.id, slot)
-                for slot in range(1, 6)
-            ],
+        default_channel_id, configured_channels = (
+            await database.async_get_sticky_channel_settings(guild.id)
         )
         slots = [
-            slot for slot, configured_id in enumerate(configured_ids, 1)
-            if (configured_id or default_channel_id) == channel.id
+            slot for slot in range(1, 6)
+            if (configured_channels.get(slot) or default_channel_id) == channel.id
         ]
         for slot in slots:
             sticky = await self._get_sticky(guild.id, channel.id, slot)
