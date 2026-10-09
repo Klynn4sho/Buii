@@ -187,6 +187,8 @@ class ProjectHardeningTests(unittest.TestCase):
         pool = (ROOT / "core" / "db" / "pool.py").read_text()
         self.assertIn("conn.rollback()", pool)
         self.assertIn("db_pool.putconn(conn, close=close)", pool)
+        self.assertIn("Database pool acquisition waited", pool)
+        self.assertIn("Database pool exhausted", pool)
 
     def test_layout_summaries_use_real_newlines(self):
         for relative in ("cogs/server_features.py", "cogs/moderation.py"):
@@ -251,6 +253,7 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("--embed-preview-color", js)
 
     def test_nested_component_containers_and_sticky_refresh_are_non_blocking(self):
+        html = (ROOT / "web_static" / "index.html").read_text()
         js = (ROOT / "web_static" / "js" / "app.js").read_text()
         css = (ROOT / "web_static" / "style.css").read_text()
         features = (ROOT / "cogs" / "server_features.py").read_text()
@@ -266,6 +269,7 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertIn("border-left: 1px solid var(--line)", css)
         self.assertIn("async def _refresh_sticky_channel", features)
         self.assertIn("asyncio.create_task(self._refresh_sticky_channel", features)
+        self.assertIn("def cog_unload(self)", features)
         self.assertNotIn("await database.async_get_sticky_channel(message.guild.id)\n        for slot in range(1, 6):", features)
 
     def test_python_files_parse(self):
