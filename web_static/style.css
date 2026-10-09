@@ -3953,3 +3953,35 @@ select[hidden] {
 #page-editors .component-preview-container > hr {
     margin: 0;
 }
+
+
+/* Configuration grids are separate sections, so keep a visible breathing space
+   between them and let the first grid use its final row fully. */
+#page-config .automation-grid {
+    align-items: stretch;
+}
+#page-config #configGrid {
+    margin-bottom: 24px;
+}
+#page-config #featureConfigGrid {
+    margin-top: 0;
+}
+#page-config .automation-card {
+    min-width: 0;
+    box-sizing: border-box;
+}
+#page-config .automation-content {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#page-config .config-field {
+    min-width: 0;
+}
+#page-config .config-field > * {
+    min-width: 0;
+}
+@media (max-width: 760px) {
+    #page-config .automation-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
