@@ -4047,3 +4047,17 @@ select[hidden] {
 #page-config .custom-select-menu.open {
     display: grid !important;
 }
+
+
+/* An open menu must lift its entire grid item above the following card. */
+#page-config .automation-card:has(.custom-select-menu.open) {
+    position: relative;
+    z-index: 2000;
+}
+#page-config .automation-card:has(.custom-select-menu.open) .custom-select {
+    position: relative;
+    z-index: 2001;
+}
+#page-config .custom-select-menu.open {
+    isolation: isolate;
+}
