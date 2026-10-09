@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 import asyncio
 import io
 import json
-import random
 import re
 from datetime import datetime, timezone
 
@@ -78,7 +77,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         self.invites_cache: dict[int, dict[str, int]] = {}
         self.invite_locks: dict[int, asyncio.Lock] = {}
         self._ready_once = False
-        self.member_snapshot_task: asyncio.Task | None = None
 
     async def cog_load(self):
         # Persistent-view registration is purely local dispatch-table
@@ -94,8 +92,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
     def cog_unload(self):
         self.panel_refresh_loop.cancel()
-        if self.member_snapshot_task:
-            self.member_snapshot_task.cancel()
 
     def _member_snapshot_record(self, member: discord.Member, is_member: bool = True):
         # Store IDs so offline member cards can still render clickable role mentions.
@@ -123,36 +119,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await database.async_upsert_member_snapshot(
             *self._member_snapshot_record(member, is_member=is_member)
         )
-
-    async def member_snapshot_loop(self):
-        while True:
-            try:
-                for guild in self.bot.guilds:
-                    try:
-                        members = [member async for member in guild.fetch_members(limit=None)]
-                    except (discord.Forbidden, discord.HTTPException):
-                        members = guild.members
-                    # Batch writes through one connection at a time instead of
-                    # creating one database task per member. This keeps the
-                    # low-priority full snapshot from occupying the pool needed
-                    # by commands and dashboard requests.
-                    for offset in range(0, len(members), 100):
-                        batch = [
-                            self._member_snapshot_record(member)
-                            for member in members[offset:offset + 100]
-                        ]
-                        try:
-                            await database.async_upsert_member_snapshots(batch)
-                        except Exception:
-                            logger.exception(
-                                "[growth] member snapshot batch failed for guild %s (offset %s)",
-                                guild.id, offset,
-                            )
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                logger.exception("[growth] operation failed")
-            await asyncio.sleep(random.uniform(13 * 3600, 24 * 3600))
 
     # ------------------------------------------------------------------
     # Background loop: refresh every live dashboard panel once an hour
@@ -192,7 +158,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         if not self._ready_once:
             self._ready_once = True
             self.panel_refresh_loop.start()
-            self.member_snapshot_task = asyncio.create_task(self.member_snapshot_loop())
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild):
