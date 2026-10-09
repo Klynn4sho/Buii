@@ -21,6 +21,54 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         self.bot = bot
         self._sticky_cache = {}
         self._sticky_refresh_tasks = {}
+        self._sticky_routes_cache = {}
+        self._sticky_routes_locks = {}
+
+    async def _get_sticky_channel_routes(self, guild_id):
+        loop = asyncio.get_running_loop()
+        cached = self._sticky_routes_cache.get(guild_id)
+        if cached and cached[0] > loop.time():
+            return cached[1], cached[2]
+
+        lock = self._sticky_routes_locks.setdefault(guild_id, asyncio.Lock())
+        async with lock:
+            cached = self._sticky_routes_cache.get(guild_id)
+            if cached and cached[0] > loop.time():
+                return cached[1], cached[2]
+            try:
+                default_channel_id, configured_channels = (
+                    await database.async_get_sticky_channel_settings(guild_id)
+                )
+                configured_channels = dict(configured_channels or {})
+                self._sticky_routes_cache[guild_id] = (
+                    loop.time() + 30, default_channel_id, configured_channels
+                )
+                return default_channel_id, configured_channels
+            except Exception:
+                logger.warning(
+                    "Sticky channel settings lookup failed for guild %s",
+                    guild_id, exc_info=True,
+                )
+                # Keep stale routing briefly during a DB hiccup, and avoid
+                # retrying a failed lookup for every incoming chat message.
+                if cached:
+                    default_channel_id, configured_channels = cached[1], cached[2]
+                else:
+                    default_channel_id, configured_channels = None, {}
+                self._sticky_routes_cache[guild_id] = (
+                    loop.time() + 10, default_channel_id, configured_channels
+                )
+                return default_channel_id, configured_channels
+
+    async def _refresh_sticky_channel_routes(self, guild_id):
+        default_channel_id, configured_channels = (
+            await database.async_get_sticky_channel_settings(guild_id)
+        )
+        self._sticky_routes_cache[guild_id] = (
+            asyncio.get_running_loop().time() + 30,
+            default_channel_id,
+            dict(configured_channels or {}),
+        )
 
     async def _get_sticky(self, guild_id, channel_id, slot):
         key = (guild_id, channel_id, slot)
@@ -124,9 +172,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
                 return
             if channel_slot is None:
                 await database.async_set_sticky_channel(ctx.guild.id, channel.id)
+                await self._refresh_sticky_channel_routes(ctx.guild.id)
                 await ctx.send(view=notice(f"Sticky messages will now target {channel.mention} by default."), ephemeral=True)
             else:
                 await database.async_set_sticky_slot_channel(ctx.guild.id, channel_slot, channel.id)
+                await self._refresh_sticky_channel_routes(ctx.guild.id)
                 await ctx.send(view=notice(f"Sticky message {channel_slot} will now target {channel.mention}."), ephemeral=True)
             return
 
@@ -163,7 +213,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
 
     async def _refresh_sticky_channel(self, guild, channel):
         default_channel_id, configured_channels = (
-            await database.async_get_sticky_channel_settings(guild.id)
+            await self._get_sticky_channel_routes(guild.id)
         )
         slots = [
             slot for slot in range(1, 6)
