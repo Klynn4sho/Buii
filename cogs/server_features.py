@@ -208,6 +208,11 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
             return
         self._schedule_sticky_refresh(message)
 
+    def cog_unload(self):
+        for task in self._sticky_refresh_tasks.values():
+            task.cancel()
+        self._sticky_refresh_tasks.clear()
+
     @staticmethod
     def _role(guild: discord.Guild, role_id):
         return guild.get_role(int(role_id)) if role_id else None
