@@ -4,14 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BUII — Dashboard</title>
-<link rel="stylesheet" href="style.css?v=editors-20261009-4">
+<link rel="stylesheet" href="style.css?v=editors-20261009-5">
 <link rel="icon" type="image/png" href="./buii-favicon.png">
 <link rel="apple-touch-icon" href="./buii-favicon.png">
 </head>
 <body>
 
+<!-- ================= AUTH LOADING ================= -->
+<div class="auth-loading" id="authLoading" aria-live="polite">
+  <div class="auth-loading-card"><span class="auth-spinner"></span><span>Loading dashboard…</span></div>
+</div>
+
 <!-- ================= LOGIN GATE ================= -->
-<div class="login-gate" id="loginGate">
+<div class="login-gate" id="loginGate" style="display:none">
   <div class="login-card">
     <div class="brand">
       <div class="brand-mark">
@@ -236,13 +241,14 @@
                 <button type="button" class="component-add" data-component-add="section">Section</button>
                 <button type="button" class="component-add" data-component-add="container">Container</button>
               </div>
-              <textarea id="studioComponentDefinition" rows="12" placeholder='{"items":[{"type":"text","content":"Hello"}]}'></textarea>
+              <div id="studioComponentItems" class="component-items"></div>
+              <textarea id="studioComponentDefinition" class="component-json-source" hidden></textarea>
               <div class="editor-actions"><button class="small-button" id="studioComponentSave">Save component</button></div>
             </section>
             <section class="editor-preview">
               <div class="editor-preview-header"><span>LIVE PREVIEW</span><span class="preview-status">Components V2 JSON</span></div>
               <div id="studioComponentVisualPreview" class="component-live-preview"></div>
-              <pre id="studioComponentPreview" class="studio-component-preview"></pre>
+              <pre id="studioComponentPreview" class="studio-component-preview" hidden></pre>
             </section>
           </div>
         </div>
@@ -587,6 +593,6 @@
   <div class="toast" id="toast"></div>
 </div>
 
-<script src="./js/app.js?v=editors-20261009-4" defer></script>
+<script src="./js/app.js?v=editors-20261009-5" defer></script>
 </body>
 </html>
