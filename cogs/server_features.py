@@ -1,5 +1,6 @@
 """Server-scoped sticky messages and per-member booster roles."""
 
+import asyncio
 import logging
 import re
 
@@ -19,6 +20,7 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._sticky_cache = {}
+        self._sticky_refresh_tasks = {}
 
     async def _get_sticky(self, guild_id, channel_id, slot):
         key = (guild_id, channel_id, slot)
@@ -159,29 +161,52 @@ class ServerFeaturesCog(commands.Cog, name="ServerFeaturesCog"):
         await self._post_sticky(target, slot, {"content": text})
         await ctx.send(view=notice(f"Sticky message {slot} set in {target.mention}."), ephemeral=True)
 
+    async def _refresh_sticky_channel(self, guild, channel):
+        default_channel_id, configured_ids = await asyncio.gather(
+            database.async_get_sticky_channel(guild.id),
+            *[
+                database.async_get_sticky_slot_channel(guild.id, slot)
+                for slot in range(1, 6)
+            ],
+        )
+        slots = [
+            slot for slot, configured_id in enumerate(configured_ids, 1)
+            if (configured_id or default_channel_id) == channel.id
+        ]
+        for slot in slots:
+            sticky = await self._get_sticky(guild.id, channel.id, slot)
+            if not sticky:
+                continue
+            try:
+                await self._delete_sticky_message(channel, sticky)
+                await self._post_sticky(channel, slot, sticky)
+            except (discord.Forbidden, discord.HTTPException):
+                logger.warning(
+                    "Sticky repost failed in guild=%s channel=%s slot=%s",
+                    guild.id, channel.id, slot,
+                )
+
+    def _schedule_sticky_refresh(self, message):
+        key = (message.guild.id, message.channel.id)
+        task = self._sticky_refresh_tasks.get(key)
+        if task and not task.done():
+            return
+        task = asyncio.create_task(self._refresh_sticky_channel(message.guild, message.channel))
+        self._sticky_refresh_tasks[key] = task
+
+        def clear_finished(done):
+            if self._sticky_refresh_tasks.get(key) is done:
+                self._sticky_refresh_tasks.pop(key, None)
+            if not done.cancelled() and done.exception():
+                logger.warning("Sticky refresh failed for guild=%s channel=%s", *key, exc_info=done.exception())
+
+        task.add_done_callback(clear_finished)
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        default_channel_id = await database.async_get_sticky_channel(message.guild.id)
-        for slot in range(1, 6):
-            configured_id = await database.async_get_sticky_slot_channel(message.guild.id, slot)
-            if configured_id is None:
-                configured_id = default_channel_id
-            if configured_id and message.channel.id != configured_id:
-                continue
-            target = message.channel
-            sticky = await self._get_sticky(message.guild.id, target.id, slot)
-            if not sticky:
-                continue
-            try:
-                await self._delete_sticky_message(target, sticky)
-                await self._post_sticky(target, slot, sticky)
-            except (discord.Forbidden, discord.HTTPException):
-                logger.warning(
-                    "Sticky repost failed in guild=%s channel=%s slot=%s",
-                    message.guild.id, target.id, slot,
-                )
+        self._schedule_sticky_refresh(message)
 
     @staticmethod
     def _role(guild: discord.Guild, role_id):
