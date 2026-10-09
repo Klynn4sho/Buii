@@ -28,7 +28,6 @@ from discord import app_commands, ui
 from discord.ext import commands, tasks
 
 from core import database
-from core.config import DB_POOL_MAX
 from core.checks import has_mod_permission
 from core.components import SimpleLayout, Layout, footer_line, notice
 from core.config import COLOR_BRAND, COLOR_DANGER, COLOR_WARNING, COLOR_SUCCESS
@@ -98,7 +97,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         if self.member_snapshot_task:
             self.member_snapshot_task.cancel()
 
-    async def snapshot_member(self, member: discord.Member, is_member: bool = True):
+    def _member_snapshot_record(self, member: discord.Member, is_member: bool = True):
         # Store IDs so offline member cards can still render clickable role mentions.
         roles = [str(role.id) for role in member.roles if not role.is_default()]
         badges = []
@@ -114,18 +113,15 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         except Exception:
             logger.debug("Non-fatal exception suppressed", exc_info=True)
 
+        return (
+            member.guild.id, member.id, member.name, member.display_name,
+            member.display_avatar.url, member.created_at, member.joined_at,
+            member.premium_since is not None, roles, badges, is_member,
+        )
+
+    async def snapshot_member(self, member: discord.Member, is_member: bool = True):
         await database.async_upsert_member_snapshot(
-            member.guild.id,
-            member.id,
-            member.name,
-            member.display_name,
-            member.display_avatar.url,
-            member.created_at,
-            member.joined_at,
-            member.premium_since is not None,
-            roles,
-            badges,
-            is_member=is_member,
+            *self._member_snapshot_record(member, is_member=is_member)
         )
 
     async def member_snapshot_loop(self):
@@ -136,16 +132,22 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                         members = [member async for member in guild.fetch_members(limit=None)]
                     except (discord.Forbidden, discord.HTTPException):
                         members = guild.members
-                    semaphore = asyncio.Semaphore(max(1, min(4, DB_POOL_MAX)))
-
-                    async def save_one(member):
-                        async with semaphore:
-                            try:
-                                await self.snapshot_member(member)
-                            except Exception:
-                                logger.exception("[growth] member snapshot failed")
-
-                    await asyncio.gather(*(save_one(member) for member in members))
+                    # Batch writes through one connection at a time instead of
+                    # creating one database task per member. This keeps the
+                    # low-priority full snapshot from occupying the pool needed
+                    # by commands and dashboard requests.
+                    for offset in range(0, len(members), 100):
+                        batch = [
+                            self._member_snapshot_record(member)
+                            for member in members[offset:offset + 100]
+                        ]
+                        try:
+                            await database.async_upsert_member_snapshots(batch)
+                        except Exception:
+                            logger.exception(
+                                "[growth] member snapshot batch failed for guild %s (offset %s)",
+                                guild.id, offset,
+                            )
             except asyncio.CancelledError:
                 raise
             except Exception as error:
