@@ -11,7 +11,7 @@ import asyncio
 import json
 from datetime import datetime, timezone, timedelta
 
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import RealDictCursor, execute_values
 
 from core.config import DEFAULT_PREFIX
 
@@ -1158,46 +1158,71 @@ async def async_save_leave(guild_id, user_id):
 
 
 
-def _raw_upsert_member_snapshot(
-    guild_id, user_id, username, display_name, avatar_url,
-    created_at, joined_at, boosting, roles, badges, is_member=True,
-):
-    conn = get_db_conn()
-    try:
-        cursor = conn.cursor()
-        now = datetime.now(timezone.utc)
-        cursor.execute('''
-            INSERT INTO member_snapshots (
-                guild_id, user_id, username, display_name, avatar_url,
-                created_at, joined_at, first_seen_at, last_seen_at,
-                last_left_at, is_member, boosting, roles_json, badges_json
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (guild_id, user_id) DO UPDATE SET
-                username = EXCLUDED.username,
-                display_name = EXCLUDED.display_name,
-                avatar_url = EXCLUDED.avatar_url,
-                created_at = COALESCE(EXCLUDED.created_at, member_snapshots.created_at),
-                joined_at = COALESCE(EXCLUDED.joined_at, member_snapshots.joined_at),
-                last_seen_at = EXCLUDED.last_seen_at,
-                last_left_at = CASE
-                    WHEN EXCLUDED.is_member THEN member_snapshots.last_left_at
-                    ELSE EXCLUDED.last_left_at
-                END,
-                is_member = EXCLUDED.is_member,
-                boosting = EXCLUDED.boosting,
-                roles_json = EXCLUDED.roles_json,
-                badges_json = EXCLUDED.badges_json;
-        ''', (
+def _raw_upsert_member_snapshots(records):
+    if not records:
+        return
+    now = datetime.now(timezone.utc)
+    values = [
+        (
             guild_id, user_id, username, display_name, avatar_url,
             created_at, joined_at, now, now,
             None if is_member else now, is_member, boosting,
             json.dumps(roles or []), json.dumps(badges or []),
-        ))
+        )
+        for (
+            guild_id, user_id, username, display_name, avatar_url,
+            created_at, joined_at, boosting, roles, badges, is_member,
+        ) in records
+    ]
+    conn = get_db_conn()
+    try:
+        with conn.cursor() as cursor:
+            execute_values(cursor, '''
+                INSERT INTO member_snapshots (
+                    guild_id, user_id, username, display_name, avatar_url,
+                    created_at, joined_at, first_seen_at, last_seen_at,
+                    last_left_at, is_member, boosting, roles_json, badges_json
+                )
+                VALUES %s
+                ON CONFLICT (guild_id, user_id) DO UPDATE SET
+                    username = EXCLUDED.username,
+                    display_name = EXCLUDED.display_name,
+                    avatar_url = EXCLUDED.avatar_url,
+                    created_at = COALESCE(EXCLUDED.created_at, member_snapshots.created_at),
+                    joined_at = COALESCE(EXCLUDED.joined_at, member_snapshots.joined_at),
+                    last_seen_at = EXCLUDED.last_seen_at,
+                    last_left_at = CASE
+                        WHEN EXCLUDED.is_member THEN member_snapshots.last_left_at
+                        ELSE EXCLUDED.last_left_at
+                    END,
+                    is_member = EXCLUDED.is_member,
+                    boosting = EXCLUDED.boosting,
+                    roles_json = EXCLUDED.roles_json,
+                    badges_json = EXCLUDED.badges_json;
+            ''', values, page_size=100)
         conn.commit()
-        cursor.close()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         release_db_conn(conn)
+
+
+def _raw_upsert_member_snapshot(
+    guild_id, user_id, username, display_name, avatar_url,
+    created_at, joined_at, boosting, roles, badges, is_member=True,
+):
+    _raw_upsert_member_snapshots([(
+        guild_id, user_id, username, display_name, avatar_url,
+        created_at, joined_at, boosting, roles, badges, is_member,
+    )])
+
+
+async def async_upsert_member_snapshots(records):
+    # Keep each transaction bounded so dashboard/command queries can use the
+    # pool between batches during a full member snapshot.
+    for offset in range(0, len(records), 100):
+        await asyncio.to_thread(_raw_upsert_member_snapshots, records[offset:offset + 100])
 
 
 async def async_upsert_member_snapshot(
