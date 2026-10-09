@@ -260,6 +260,8 @@ class ProjectHardeningTests(unittest.TestCase):
         self.assertNotIn("featureWelcomeContent", html)
         self.assertNotIn("featureLeaveContent", html)
         self.assertIn("Edit its text, embed, or component from the Editors page.", html)
+        self.assertIn('id="featureStickyChannels"', html)
+        self.assertIn('id="configGrid"', html)
         self.assertIn("appendStudioComponentPreview(container, child)", js)
         self.assertIn("border-left: 1px solid var(--line)", css)
         self.assertIn("async def _refresh_sticky_channel", features)
