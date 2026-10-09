@@ -657,6 +657,36 @@ async def async_get_sticky_channel(guild_id):
     return await asyncio.to_thread(_raw_get_sticky_channel, guild_id)
 
 
+def _raw_get_sticky_channel_settings(guild_id):
+    conn = get_db_conn()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT channel_id
+                FROM sticky_channel_config
+                WHERE guild_id = %s
+            """, (guild_id,))
+            row = cursor.fetchone()
+            default_channel_id = int(row[0]) if row else None
+
+            cursor.execute("""
+                SELECT slot, channel_id
+                FROM sticky_slot_channels
+                WHERE guild_id = %s
+            """, (guild_id,))
+            configured = {
+                int(slot): int(channel_id)
+                for slot, channel_id in cursor.fetchall()
+            }
+        return default_channel_id, configured
+    finally:
+        release_db_conn(conn)
+
+
+async def async_get_sticky_channel_settings(guild_id):
+    return await asyncio.to_thread(_raw_get_sticky_channel_settings, guild_id)
+
+
 def _raw_set_sticky_channel(guild_id, channel_id):
     conn = get_db_conn()
     try:
