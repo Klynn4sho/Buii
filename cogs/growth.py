@@ -150,11 +150,23 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     async def on_ready(self):
         # on_ready can fire again after a reconnect — only warm the invite
         # cache and start the loop once per process.
+        loop = asyncio.get_running_loop()
         for guild in self.bot.guilds:
+            # Warm the join-alert destination once at startup, so a transient
+            # DB pool outage during a join cannot make the alert lose its
+            # configured channel. setlog refreshes this cache when changed.
+            try:
+                channel_id = await database.async_get_guild_log_channel(guild.id)
+                self.log_channel_cache[guild.id] = (loop.time() + 60, channel_id)
+            except Exception:
+                logger.exception("[growth] Could not warm join-log channel cache guild=%s", guild.id)
+
             try:
                 self.invites_cache[guild.id] = {inv.code: inv.uses for inv in await guild.invites()}
             except discord.Forbidden:
                 pass
+            except discord.HTTPException:
+                logger.exception("[growth] Could not warm invite cache guild=%s", guild.id)
 
         if not self._ready_once:
             self._ready_once = True
@@ -312,11 +324,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 self.log_channel_cache[guild.id] = (loop.time() + 60, log_channel_id)
             except Exception:
                 logger.exception(
-                    "[growth] Could not load join-log channel guild=%s; trying #welcome",
+                    "[growth] Could not load join-log channel guild=%s; using cached channel or #welcome",
                     guild.id,
                 )
-                log_channel_id = None
-                self.log_channel_cache[guild.id] = (loop.time() + 10, None)
+                # Keep the last-known-good destination during a DB outage.
+                # Invalidate it only when setlog changes the stored channel.
+                log_channel_id = cached_log_channel[1] if cached_log_channel else None
+                self.log_channel_cache[guild.id] = (loop.time() + 10, log_channel_id)
         welcome_channel = (
             guild.get_channel(log_channel_id) if log_channel_id else None
         )
