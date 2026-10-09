@@ -78,11 +78,14 @@ function setDiscordBackground(element, url) {
 }
 
 async function apiFetch(url, options = {}) {
+  const started = performance.now();
   const res = await fetch(url, {
     credentials: "same-origin",
     ...options,
     headers: { ...(options.headers || {}), "Accept": "application/json" },
   });
+  const elapsed = performance.now() - started;
+  if (elapsed >= 1000) console.warn("Slow dashboard request", url, Math.round(elapsed) + "ms");
 
   if (res.status === 401) {
     showLoginGate("Your dashboard session expired. Please log in again.");
