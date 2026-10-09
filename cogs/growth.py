@@ -77,6 +77,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         self.invites_cache: dict[int, dict[str, int]] = {}
         self.invite_locks: dict[int, asyncio.Lock] = {}
         self.log_channel_cache: dict[int, tuple[float, int | None]] = {}
+        self._background_tasks: set[asyncio.Task] = set()
         self._ready_once = False
 
     async def cog_load(self):
@@ -120,6 +121,55 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await database.async_upsert_member_snapshot(
             *self._member_snapshot_record(member, is_member=is_member)
         )
+
+    def _track_background_task(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        return task
+
+    async def _snapshot_member_for_event(self, member, is_member=True):
+        try:
+            await self.snapshot_member(member, is_member=is_member)
+        except Exception:
+            logger.exception(
+                "[growth] Event-time member snapshot failed guild=%s member=%s is_member=%s",
+                member.guild.id, member.id, is_member,
+            )
+
+    async def _save_join_for_event(self, guild_id, member, inviter, used_code,
+                                   account_age_days, inviter_id, used_uses,
+                                   invite_source):
+        try:
+            await database.async_save_join(
+                guild_id, member.id, member.name, inviter, used_code, account_age_days,
+                inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
+            )
+        except Exception:
+            logger.exception(
+                "[growth] Could not persist join record guild=%s member=%s",
+                guild_id, member.id,
+            )
+
+    async def _send_configured_join_welcome(self, member):
+        try:
+            configured_message = await database.async_get_server_message(
+                member.guild.id, "welcome"
+            )
+        except Exception:
+            logger.exception(
+                "[growth] Could not load configured welcome message guild=%s",
+                member.guild.id,
+            )
+            return
+        if configured_message:
+            try:
+                await self._send_configured_message(configured_message, member, "welcome")
+            except Exception:
+                logger.exception(
+                    "[growth] Configured welcome message failed guild=%s member=%s",
+                    member.guild.id, member.id,
+                )
 
     # ------------------------------------------------------------------
     # Background loop: refresh every live dashboard panel once an hour
@@ -304,15 +354,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
-        try:
-            # Capture the join event immediately; a failed snapshot must not
-            # prevent invite attribution or the visible join alert.
-            await self.snapshot_member(member)
-        except Exception:
-            logger.exception(
-                "[growth] Member snapshot failed immediately after join guild=%s member=%s",
-                guild.id, member.id,
-            )
+        logger.info("[growth] Join event received guild=%s member=%s", guild.id, member.id)
+        # Snapshot the member data from the join event immediately, but don't
+        # make alert delivery wait for a contended database connection.
+        self._track_background_task(self._snapshot_member_for_event(member))
 
         loop = asyncio.get_running_loop()
         cached_log_channel = self.log_channel_cache.get(guild.id)
@@ -337,16 +382,8 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         if not isinstance(welcome_channel, discord.TextChannel):
             welcome_channel = discord.utils.get(guild.text_channels, name="welcome")
 
-        try:
-            configured_message = await database.async_get_server_message(guild.id, "welcome")
-        except Exception:
-            logger.exception("[growth] Could not load configured welcome message guild=%s", guild.id)
-            configured_message = None
-        if configured_message:
-            try:
-                await self._send_configured_message(configured_message, member, "welcome")
-            except Exception:
-                logger.exception("[growth] Configured welcome message failed guild=%s member=%s", guild.id, member.id)
+        # Configurable welcome delivery is independent of the invite alert.
+        self._track_background_task(self._send_configured_join_welcome(member))
 
         now = datetime.now(timezone.utc)
         account_age_days = (now - member.created_at).days
@@ -389,7 +426,15 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
 
                 self.invites_cache[guild.id] = {inv.code: inv.uses for inv in current_invites}
             except (discord.Forbidden, AttributeError, discord.HTTPException):
-                pass
+                logger.warning(
+                    "[growth] Invite lookup unavailable guild=%s member=%s",
+                    guild.id, member.id, exc_info=True,
+                )
+            except Exception:
+                logger.exception(
+                    "[growth] Unexpected invite lookup failure guild=%s member=%s",
+                    guild.id, member.id,
+                )
 
             # Vanity joins do not appear in the normal invite diff.
             if used_code == "Unknown":
@@ -406,15 +451,11 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             elif used_code != "Ambiguous":
                 invite_source = "invite"
 
-        try:
-            await database.async_save_join(
-                guild.id, member.id, member.name, inviter, used_code, account_age_days,
-                inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
-            )
-        except Exception:
-            # Keep delivery independent from analytics persistence when the DB
-            # is saturated; still send the invite alert with the attribution above.
-            logger.exception("[growth] Could not persist join record guild=%s member=%s", guild.id, member.id)
+        # Save analytics without blocking the visible alert on the DB pool.
+        self._track_background_task(self._save_join_for_event(
+            guild.id, member, inviter, used_code, account_age_days,
+            inviter_id, used_uses, invite_source,
+        ))
 
         if not isinstance(welcome_channel, discord.TextChannel):
             logger.warning(
@@ -438,13 +479,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 if alert_role:
                     alert_role_mention = alert_role.mention + "\n"
 
+        ping_text = " ".join(part for part in (alert_role_mention.strip(), member.mention) if part)
         try:
             card_buf = await create_join_card(
                 self.bot.http_session, member.display_avatar.url, member.display_name, member.name,
                 member.id, inviter, inviter_id, used_code, account_age_days, alert_status,
                 guild.member_count, _risk_color(account_age_days).to_rgb(),
             )
-            ping_text = " ".join(part for part in (alert_role_mention.strip(), member.mention) if part)
             view = JoinAlertView(
                 discord.File(fp=card_buf, filename=f"join-{member.id}.png"),
                 ping_text, member.id, inviter_id, used_code,
@@ -454,11 +495,38 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 view=view, file=view.file,
                 allowed_mentions=discord.AllowedMentions(users=True, roles=True),
             )
-        except Exception:
-            logger.exception(
-                "[growth] Join alert delivery failed guild=%s channel=%s member=%s",
+            logger.info(
+                "[growth] Join alert sent guild=%s channel=%s member=%s",
                 guild.id, welcome_channel.id, member.id,
             )
+        except Exception:
+            logger.exception(
+                "[growth] Join card delivery failed; attempting plain embed guild=%s channel=%s member=%s",
+                guild.id, welcome_channel.id, member.id,
+            )
+            try:
+                fallback = discord.Embed(
+                    title=f"{member.display_name} joined",
+                    description=(
+                        f"Account age: {account_age_days} day(s)\n"
+                        f"Invite: {used_code}\nInviter: {inviter}"
+                    ),
+                    color=_risk_color(account_age_days),
+                )
+                await welcome_channel.send(
+                    content=ping_text or None,
+                    embed=fallback,
+                    allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+                )
+                logger.info(
+                    "[growth] Plain join alert sent guild=%s channel=%s member=%s",
+                    guild.id, welcome_channel.id, member.id,
+                )
+            except Exception:
+                logger.exception(
+                    "[growth] Plain join alert fallback failed guild=%s channel=%s member=%s",
+                    guild.id, welcome_channel.id, member.id,
+                )
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
