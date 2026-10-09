@@ -3985,3 +3985,32 @@ select[hidden] {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+
+/* Keep configuration sections visually separate and keep control rows inside cards. */
+#page-config #configGrid + #featureConfigGrid {
+    margin-top: 28px !important;
+}
+#page-config .config-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+#page-config .config-field > input,
+#page-config .config-field > select,
+#page-config .config-field > textarea {
+    flex: 1 1 190px;
+    width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#page-config .config-field > button {
+    flex: 0 0 auto;
+    max-width: 100%;
+}
+#page-config #moderationHistoryResults {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
