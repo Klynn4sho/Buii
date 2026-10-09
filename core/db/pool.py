@@ -30,12 +30,18 @@ def get_db_conn():
     # ThreadedConnectionPool raises immediately when all connections are busy.
     # Short-lived contention is normal during member snapshots, so wait briefly
     # instead of turning a transient spike into a failed Discord event.
-    deadline = time.monotonic() + 5.0
+    started = time.monotonic()
+    deadline = started + 5.0
     while True:
         try:
-            return db_pool.getconn()
+            conn = db_pool.getconn()
+            waited = time.monotonic() - started
+            if waited >= 0.25:
+                logger.warning("Database pool acquisition waited %.3fs", waited)
+            return conn
         except psycopg2.pool.PoolError:
             if time.monotonic() >= deadline:
+                logger.error("Database pool exhausted after %.3fs", time.monotonic() - started)
                 raise
             time.sleep(0.05)
 
