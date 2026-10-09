@@ -11,6 +11,7 @@ const dashboardState = {
   musicRows: [], musicPage: 1,
   musicLogRows: [], musicLogPage: 1,
 };
+const featureMessageState = { welcome: {}, leave: {} };
 
 function initials(name) {
   return (name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
@@ -601,6 +602,12 @@ async function loadFeatures(guildId) {
     const welcome = d.messages?.welcome || {};
     const leave = d.messages?.leave || {};
     for (const [key, value] of [["Welcome", welcome], ["Leave", leave]]) {
+      featureMessageState[key.toLowerCase()] = {
+        content: value.content || "",
+        title: value.title || "",
+        color: value.color || "5865f2",
+        footer: value.footer || "",
+      };
       const mode = document.getElementById("feature" + key + "Mode");
       if (mode) mode.value = value.mode || "off";
       fill("feature" + key + "Channel", config.channels, value.channel_id);
@@ -1149,6 +1156,7 @@ document.querySelectorAll("[data-save-feature]").forEach(button => {
     const key = button.dataset.saveFeature;
     const prefix = key === "welcome" ? "featureWelcome" : "featureLeave";
     const message = {
+      ...featureMessageState[key],
       mode: document.getElementById(prefix + "Mode").value,
       channel_id: valueOrNull(prefix + "Channel"),
     };
