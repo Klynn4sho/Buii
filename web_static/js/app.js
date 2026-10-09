@@ -601,11 +601,8 @@ async function loadFeatures(guildId) {
     const welcome = d.messages?.welcome || {};
     const leave = d.messages?.leave || {};
     for (const [key, value] of [["Welcome", welcome], ["Leave", leave]]) {
-      document.getElementById("feature" + key + "Mode").value = value.mode || "off";
-      document.getElementById("feature" + key + "Content").value = value.content || "";
-      document.getElementById("feature" + key + "Title").value = value.title || "";
-      document.getElementById("feature" + key + "Color").value = value.color ? "#" + value.color : "#5865f2";
-      document.getElementById("feature" + key + "Footer").value = value.footer || "";
+      const mode = document.getElementById("feature" + key + "Mode");
+      if (mode) mode.value = value.mode || "off";
       fill("feature" + key + "Channel", config.channels, value.channel_id);
     }
     fill("featureOneAnchor", config.roles, d.booster?.one_anchor_role_id);
@@ -777,9 +774,8 @@ function renderStudioComponentItem(host, item, value, path, displayIndex) {
   remove.className = "component-remove";
   remove.textContent = "Remove";
   remove.addEventListener("click", () => {
-    const parent = path.length === 1 ? value : path.slice(0, -1).reduce((node, part) => node.items[part], value);
-    const index = path[path.length - 1];
-    parent.items.splice(index, 1);
+    const items = path.slice(0, -1).reduce((collection, index) => collection[index].items, value.items);
+    items.splice(path[path.length - 1], 1);
     writeStudioComponentValue(value);
     renderStudioComponent();
   });
@@ -843,7 +839,7 @@ function renderStudioComponentItem(host, item, value, path, displayIndex) {
       nestedItems.appendChild(empty);
     } else {
       item.items.forEach((child, index) =>
-        renderStudioComponentItem(nestedItems, child, value, path.concat(["items", index]), index + 1)
+        renderStudioComponentItem(nestedItems, child, value, path.concat(index), index + 1)
       );
     }
     card.appendChild(nestedItems);
@@ -1155,10 +1151,6 @@ document.querySelectorAll("[data-save-feature]").forEach(button => {
     const message = {
       mode: document.getElementById(prefix + "Mode").value,
       channel_id: valueOrNull(prefix + "Channel"),
-      content: document.getElementById(prefix + "Content").value,
-      title: document.getElementById(prefix + "Title").value,
-      color: document.getElementById(prefix + "Color").value,
-      footer: document.getElementById(prefix + "Footer").value,
     };
     saveFeatures({ messages: { [key]: message } });
   });
