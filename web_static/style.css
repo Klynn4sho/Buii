@@ -3837,7 +3837,7 @@ select[hidden] {
     color: var(--text);
 }
 #page-editors .component-preview-container {
-    border-left: 3px solid var(--accent);
+    border-left: 1px solid var(--line);
 }
 
 
@@ -3924,4 +3924,32 @@ select[hidden] {
 #page-editors .component-preview-error {
     margin: 0;
     color: var(--muted);
+}
+
+
+#page-editors .component-nested-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    padding-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+}
+#page-editors .component-nested-items {
+    display: grid;
+    gap: 8px;
+    margin-top: 2px;
+    padding-left: 12px;
+    border-left: 1px solid var(--line);
+}
+#page-editors .component-nested-items .component-item-card {
+    background: var(--surface);
+}
+#page-editors .component-preview-container {
+    display: grid;
+    gap: 10px;
+}
+#page-editors .component-preview-container > hr {
+    margin: 0;
 }
