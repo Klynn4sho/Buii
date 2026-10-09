@@ -76,12 +76,34 @@ def keep_alive():
 async def get_prefix(bot_instance: "BuiiBot", message: discord.Message):
     if not message.guild:
         return DEFAULT_PREFIX
-    configured = await database.async_get_prefix(message.guild.id)
+    guild_id = message.guild.id
+    loop = asyncio.get_running_loop()
+    fallback_until = getattr(bot_instance, "_prefix_fallback_until", None)
+    if fallback_until is None:
+        fallback_until = {}
+        bot_instance._prefix_fallback_until = fallback_until
+    now = loop.time()
+    if fallback_until.get(guild_id, 0) > now:
+        return DEFAULT_PREFIX
+
+    # Avoid a burst of messages all waiting on the same saturated pool slot.
+    # Concurrent prefix checks use the safe default while the first lookup runs.
+    fallback_until[guild_id] = now + 10
+    try:
+        configured = await database.async_get_prefix(guild_id)
+    except Exception:
+        logger.warning(
+            "Prefix lookup failed for guild %s; using the default prefix temporarily",
+            guild_id,
+        )
+        return DEFAULT_PREFIX
+    fallback_until.pop(guild_id, None)
     # Keep the default b, prefix usable even if an older database row stores
     # a custom prefix without the comma or an outdated value.
     if configured == DEFAULT_PREFIX:
         return configured
     return (configured, DEFAULT_PREFIX)
+
 
 
 class BuiiBot(commands.Bot):
