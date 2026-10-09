@@ -327,9 +327,10 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
         await self.snapshot_member(member)
 
         log_channel_id = await database.async_get_guild_log_channel(guild.id)
-        if log_channel_id:
-            welcome_channel = guild.get_channel(log_channel_id)
-        else:
+        welcome_channel = (
+            guild.get_channel(log_channel_id) if log_channel_id else None
+        )
+        if not isinstance(welcome_channel, discord.TextChannel):
             welcome_channel = discord.utils.get(guild.text_channels, name="welcome")
 
         configured_message = await database.async_get_server_message(guild.id, "welcome")
@@ -338,9 +339,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 await self._send_configured_message(configured_message, member, "welcome")
             except discord.HTTPException:
                 logger.exception("Configured welcome message failed")
-
-        if not welcome_channel:
-            return
 
         now = datetime.now(timezone.utc)
         account_age_days = (now - member.created_at).days
@@ -404,6 +402,14 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             guild.id, member.id, member.name, inviter, used_code, account_age_days,
             inviter_id=inviter_id, invite_uses=used_uses, invite_source=invite_source,
         )
+
+        if not isinstance(welcome_channel, discord.TextChannel):
+            logger.warning(
+                "[growth] Join for member %s in guild %s was recorded, but no "
+                "join-log channel is configured or a #welcome channel exists.",
+                member.id, guild.id,
+            )
+            return
 
         maturity_bar = account_maturity_bar(account_age_days)
 
