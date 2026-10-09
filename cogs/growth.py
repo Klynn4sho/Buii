@@ -356,6 +356,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             "Placeholders: {user}, {user.mention}, {server}, {member_count}."
         ), ephemeral=bool(ctx.interaction))
 
+    @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
         logger.info("[growth] Join event received guild=%s member=%s", guild.id, member.id)
