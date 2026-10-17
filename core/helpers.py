@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import matplotlib.font_manager as fm
-from PIL import Image, ImageDraw, ImageFont, ImageColor
+from PIL import Image, ImageDraw, ImageFont, ImageColor, ImageOps
 
 from core import database
 from core.config import GRAPH_BG, GRAPH_GRID, GRAPH_TEXT, GRAPH_ACCENT, GRAPH_FILL
@@ -720,10 +720,38 @@ async def create_music_card(session, title: str, artist: str, cover_url: str,
     buf.seek(0)
     return buf, dominant_rgb
 
-async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0, query: str = None):
-    """Render the top ten song rankings as a clean, shareable PNG."""
+async def create_music_leaderboard_card(
+    rows: list[dict], min_score: float = 0.0, query: str = None, session=None,
+):
+    """Render the top ten song rankings with small album-art thumbnails."""
+    top_rows = rows[:10]
+    covers = [None] * len(top_rows)
+
+    if session:
+        semaphore = asyncio.Semaphore(5)
+
+        async def fetch_cover(index, url):
+            if not url:
+                return
+            try:
+                async with semaphore:
+                    async with session.get(url, timeout=5) as resp:
+                        if resp.status != 200:
+                            return
+                        if resp.content_length and resp.content_length > 3 * 1024 * 1024:
+                            return
+                        data = await resp.content.read(3 * 1024 * 1024 + 1)
+                        if len(data) <= 3 * 1024 * 1024:
+                            covers[index] = data
+            except Exception:
+                logger.debug("Could not fetch leaderboard cover art", exc_info=True)
+
+        await asyncio.gather(*(
+            fetch_cover(index, row.get("cover_url"))
+            for index, row in enumerate(top_rows)
+        ))
+
     def _draw():
-        top_rows = rows[:10]
         W = 1200
         row_h, gap = 68, 10
         header_h, footer_h = 190, 82
@@ -738,8 +766,7 @@ async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0
             outline="#343740", width=2,
         )
 
-        title = "MUSIC LEADERBOARD"
-        draw.text((52, 42), title, fill=white, font=get_font(34, bold=True))
+        draw.text((52, 42), "MUSIC LEADERBOARD", fill=white, font=get_font(34, bold=True))
         subtitle = "TOP 10 · SERVER RATINGS"
         if query:
             subtitle = f"TOP 10 · SEARCH: {query[:70]}"
@@ -754,7 +781,7 @@ async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0
         draw.line((52, 142, W - 52, 142), fill="#343740", width=2)
 
         y = header_h
-        for rank, row in enumerate(top_rows, start=1):
+        for index, (rank, row) in enumerate(enumerate(top_rows, start=1)):
             score = float(row.get("avg_score") or 0.0)
             score_rgb = ImageColor.getrgb(score_color(score))
             draw.rounded_rectangle(
@@ -768,24 +795,38 @@ async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0
             rank_text = f"{rank:02d}"
             rank_font = get_font(19, bold=True)
             rank_w = draw.textlength(rank_text, font=rank_font)
-            draw.text(
-                (84 - rank_w / 2, y + 23), rank_text,
-                fill=score_rgb, font=rank_font,
-            )
+            draw.text((84 - rank_w / 2, y + 23), rank_text, fill=score_rgb, font=rank_font)
+
+            thumb_x, thumb_y, thumb_size = 120, y + 10, 48
+            cover = None
+            if covers[index] is not None:
+                try:
+                    cover = Image.open(io.BytesIO(covers[index])).convert("RGB")
+                    cover = ImageOps.fit(cover, (thumb_size, thumb_size), method=Image.Resampling.LANCZOS)
+                except Exception:
+                    cover = None
+            if cover is None:
+                cover = Image.new("RGB", (thumb_size, thumb_size), "#30333B")
+                placeholder = ImageDraw.Draw(cover)
+                note = "♪"
+                note_font = get_font(25, bold=True)
+                note_w = placeholder.textlength(note, font=note_font)
+                placeholder.text(((thumb_size - note_w) / 2, 8), note, fill="#A7ADB7", font=note_font)
+            image.paste(cover, (thumb_x, thumb_y), _rounded_mask((thumb_size, thumb_size), 8))
 
             title_text = str(row.get("title") or "Unknown Title")
             artist_text = str(row.get("artist") or "Unknown Artist")
             title_font = get_font(19, bold=True)
             artist_font = get_font(14)
             draw.text(
-                (128, y + 12),
-                _truncate_to_width(draw, title_text, title_font, 640),
+                (184, y + 12),
+                _truncate_to_width(draw, title_text, title_font, 790),
                 fill=white,
                 font=title_font,
             )
             draw.text(
-                (128, y + 39),
-                _truncate_to_width(draw, artist_text, artist_font, 640),
+                (184, y + 39),
+                _truncate_to_width(draw, artist_text, artist_font, 790),
                 fill=muted,
                 font=artist_font,
             )
@@ -810,4 +851,5 @@ async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0
         return buf
 
     return await asyncio.to_thread(_draw)
+
 
