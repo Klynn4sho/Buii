@@ -427,6 +427,9 @@ class RatingButton(ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         try:
+            # Discord requires component interactions to be acknowledged quickly.
+            # Rating persistence and card rendering can involve slow DB/network work.
+            await interaction.response.defer()
             await self._vote(interaction)
         except Exception as e:
             logger.exception("[music] operation failed")
@@ -441,7 +444,7 @@ class RatingButton(ui.Button):
 
     async def _vote(self, interaction: discord.Interaction):
         if await database.is_vote_blacklisted(self.guild_id, interaction.user.id):
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 view=notice("🚫 You are blocked from submitting music ratings in this server."),
                 ephemeral=True,
             )
@@ -450,12 +453,12 @@ class RatingButton(ui.Button):
         song = await database.get_song(self.guild_id, self.song_id)
 
         if song and song.get("closed"):
-            await interaction.response.send_message(view=notice("🔒 Voting on this track is closed."), ephemeral=True)
+            await interaction.followup.send(view=notice("🔒 Voting on this track is closed."), ephemeral=True)
             return
 
         if song and song.get("created_at") and \
                 (datetime.now(timezone.utc) - song["created_at"]) >= timedelta(hours=RATING_WINDOW_HOURS):
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 view=notice(f"🔒 Voting closed — this track's {RATING_WINDOW_HOURS}-hour rating window has elapsed."),
                 ephemeral=True,
             )
@@ -489,7 +492,7 @@ class RatingButton(ui.Button):
             playlist_visible=bool(getattr(bot, "spotify_premium", False)),
         )
 
-        await interaction.response.edit_message(view=new_view, attachments=[new_file])
+        await interaction.edit_original_response(view=new_view, attachments=[new_file])
         await interaction.followup.send(view=notice(f"You rated this **{self.score}/10** 🎵{sync_alert}"), ephemeral=True)
 
 
