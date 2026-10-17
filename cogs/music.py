@@ -786,7 +786,7 @@ class MusicCog(commands.Cog, name="MusicCog"):
         if image:
             await interaction.response.defer(thinking=True)
             try:
-                png = await create_music_leaderboard_card(rows[:10], min_score=min_score)
+                png = await create_music_leaderboard_card(rows[:10], min_score=min_score, session=self.bot.http_session)
                 await interaction.followup.send(
                     file=discord.File(png, filename="music_leaderboard_top10.png")
                 )
