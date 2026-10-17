@@ -28,7 +28,7 @@ from discord import ui
 from core import database
 from core.config import RATING_WINDOW_HOURS, SPOTIFY_PLAYLIST_ID
 from core.components import SimpleLayout, footer_line, notice
-from core.helpers import create_music_card, format_elapsed
+from core.helpers import create_music_card, create_music_leaderboard_card, format_elapsed
 from core.music_utils import fetch_canonical_preview, fetch_deezer_audio_features, fetch_lyrics, remove_from_spotify
 
 
@@ -905,11 +905,13 @@ class SongLeaderboardView(ui.LayoutView):
 
         search_button = ui.Button(label="Search", style=discord.ButtonStyle.secondary)
         search_button.callback = self.on_search
+        image_button = ui.Button(label="Send Top 10 Image", style=discord.ButtonStyle.secondary)
+        image_button.callback = self.on_send_top10_image
 
         self.container = ui.Container(
             ui.TextDisplay(self._render_text()),
             ui.ActionRow(self.select),
-            ui.ActionRow(previous, page_label, next_page, search_button),
+            ui.ActionRow(previous, page_label, next_page, search_button, image_button),
         )
         self.add_item(self.container)
 
@@ -979,6 +981,34 @@ class SongLeaderboardView(ui.LayoutView):
         selected["votes"] = count
         self.container.children[0].content = self._render_text(selected)
         await interaction.response.edit_message(view=self)
+
+    async def on_send_top10_image(self, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer()
+            image = await create_music_leaderboard_card(
+                self.rows[:10],
+                min_score=self.min_score,
+                query=self.query,
+            )
+            await interaction.followup.send(
+                file=discord.File(image, filename="music_leaderboard_top10.png"),
+                ephemeral=False,
+            )
+        except Exception:
+            logger.exception("[music] top-ten leaderboard image failed")
+            try:
+                if interaction.response.is_done():
+                    await interaction.followup.send(
+                        view=notice("❌ Couldn't create the leaderboard image right now."),
+                        ephemeral=True,
+                    )
+                else:
+                    await interaction.response.send_message(
+                        view=notice("❌ Couldn't create the leaderboard image right now."),
+                        ephemeral=True,
+                    )
+            except Exception:
+                logger.debug("Non-fatal exception suppressed", exc_info=True)
 
     async def on_search(self, interaction: discord.Interaction):
         await interaction.response.send_modal(SongSearchModal(self))
