@@ -719,3 +719,95 @@ async def create_music_card(session, title: str, artist: str, cover_url: str,
     card.save(buf, format="PNG")
     buf.seek(0)
     return buf, dominant_rgb
+
+async def create_music_leaderboard_card(rows: list[dict], min_score: float = 0.0, query: str = None):
+    """Render the top ten song rankings as a clean, shareable PNG."""
+    def _draw():
+        top_rows = rows[:10]
+        W = 1200
+        row_h, gap = 68, 10
+        header_h, footer_h = 190, 82
+        H = header_h + len(top_rows) * (row_h + gap) + footer_h
+        bg, panel = "#111214", "#1B1D22"
+        white, muted = "#F2F3F5", "#A7ADB7"
+        accent = ImageColor.getrgb(GRAPH_ACCENT)
+        image = Image.new("RGB", (W, H), bg)
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle(
+            [14, 14, W - 14, H - 14], radius=24, fill=panel,
+            outline="#343740", width=2,
+        )
+
+        title = "MUSIC LEADERBOARD"
+        draw.text((52, 42), title, fill=white, font=get_font(34, bold=True))
+        subtitle = "TOP 10 · SERVER RATINGS"
+        if query:
+            subtitle = f"TOP 10 · SEARCH: {query[:70]}"
+        if min_score:
+            subtitle += f" · MINIMUM {min_score:.1f}/10"
+        draw.text(
+            (54, 96),
+            _truncate_to_width(draw, subtitle, get_font(17, bold=True), W - 108),
+            fill=muted,
+            font=get_font(17, bold=True),
+        )
+        draw.line((52, 142, W - 52, 142), fill="#343740", width=2)
+
+        y = header_h
+        for rank, row in enumerate(top_rows, start=1):
+            score = float(row.get("avg_score") or 0.0)
+            score_rgb = ImageColor.getrgb(score_color(score))
+            draw.rounded_rectangle(
+                [44, y, W - 44, y + row_h], radius=14, fill="#222429",
+                outline="#30333B", width=1,
+            )
+            draw.rounded_rectangle(
+                [60, y + 13, 108, y + 55], radius=10,
+                fill=tuple(int(channel * 0.2) for channel in score_rgb),
+            )
+            rank_text = f"{rank:02d}"
+            rank_font = get_font(19, bold=True)
+            rank_w = draw.textlength(rank_text, font=rank_font)
+            draw.text(
+                (84 - rank_w / 2, y + 23), rank_text,
+                fill=score_rgb, font=rank_font,
+            )
+
+            title_text = str(row.get("title") or "Unknown Title")
+            artist_text = str(row.get("artist") or "Unknown Artist")
+            title_font = get_font(19, bold=True)
+            artist_font = get_font(14)
+            draw.text(
+                (128, y + 12),
+                _truncate_to_width(draw, title_text, title_font, 640),
+                fill=white,
+                font=title_font,
+            )
+            draw.text(
+                (128, y + 39),
+                _truncate_to_width(draw, artist_text, artist_font, 640),
+                fill=muted,
+                font=artist_font,
+            )
+
+            score_label = f"{score:.1f}/10"
+            votes_label = f"{int(row.get('votes') or 0)} VOTES"
+            score_font = get_font(20, bold=True)
+            votes_font = get_font(13, bold=True)
+            score_w = draw.textlength(score_label, font=score_font)
+            votes_w = draw.textlength(votes_label, font=votes_font)
+            draw.text((W - 72 - score_w, y + 12), score_label, fill=score_rgb, font=score_font)
+            draw.text((W - 72 - votes_w, y + 41), votes_label, fill=muted, font=votes_font)
+            y += row_h + gap
+
+        draw.text(
+            (52, H - 52), "BUII MUSIC · RANKED BY AVERAGE SCORE",
+            fill=muted, font=get_font(14, bold=True),
+        )
+        buf = io.BytesIO()
+        image.save(buf, format="PNG", optimize=True)
+        buf.seek(0)
+        return buf
+
+    return await asyncio.to_thread(_draw)
+
