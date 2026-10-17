@@ -30,7 +30,7 @@ from core.config import (
     SPOTIFY_PLAYLIST_ID, MUSIC_GUILD_ID,
 )
 from core.components import SimpleLayout, Layout, footer_line, notice
-from core.helpers import create_music_card, format_elapsed
+from core.helpers import create_music_card, create_music_leaderboard_card, format_elapsed
 from core.music_utils import (
     find_music_link, fetch_song_metadata, search_song_metadata,
     lookup_song_genre, sync_to_spotify, remove_from_spotify, spotify_playlist_tracks,
@@ -764,13 +764,38 @@ class MusicCog(commands.Cog, name="MusicCog"):
                 logger.debug("Non-fatal exception suppressed", exc_info=True)
 
     @app_commands.command(name="musicleaderboard", description="Show the top rated songs in this server")
-    @app_commands.describe(min_score="Only show songs with an average rating at or above this value (0-10)")
-    async def music_leaderboard(self, interaction: discord.Interaction, min_score: app_commands.Range[float, 0.0, 10.0] = 0.0):
-        rows = await database.get_music_leaderboard(interaction.guild.id, limit=None, min_votes=2, min_score=min_score)
+    @app_commands.describe(
+        min_score="Only show songs with an average rating at or above this value (0-10)",
+        image="Send a clean PNG image of the top 10 instead of the interactive leaderboard",
+    )
+    async def music_leaderboard(
+        self,
+        interaction: discord.Interaction,
+        min_score: app_commands.Range[float, 0.0, 10.0] = 0.0,
+        image: bool = False,
+    ):
+        rows = await database.get_music_leaderboard(
+            interaction.guild.id, limit=None, min_votes=2, min_score=min_score
+        )
         if not rows:
             msg = ("No rated songs yet — post a link or use `/song` to get started!" if min_score == 0.0
                    else f"No songs found with an average rating of **{min_score}/10** or higher.")
             await interaction.response.send_message(view=notice(msg), ephemeral=True)
+            return
+
+        if image:
+            await interaction.response.defer(thinking=True)
+            try:
+                png = await create_music_leaderboard_card(rows[:10], min_score=min_score)
+                await interaction.followup.send(
+                    file=discord.File(png, filename="music_leaderboard_top10.png")
+                )
+            except Exception:
+                logger.exception("[music] top-ten leaderboard image command failed")
+                await interaction.followup.send(
+                    view=notice("❌ Couldn't create the leaderboard image right now."),
+                    ephemeral=True,
+                )
             return
 
         await interaction.response.send_message(
