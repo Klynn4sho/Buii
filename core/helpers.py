@@ -781,7 +781,8 @@ async def create_music_leaderboard_card(
         draw.line((52, 142, W - 52, 142), fill="#343740", width=2)
 
         y = header_h
-        for index, (rank, row) in enumerate(enumerate(top_rows, start=1)):
+        for index, row in enumerate(top_rows):
+            rank = index + 1
             score = float(row.get("avg_score") or 0.0)
             score_rgb = ImageColor.getrgb(score_color(score))
             draw.rounded_rectangle(
@@ -802,7 +803,7 @@ async def create_music_leaderboard_card(
             if covers[index] is not None:
                 try:
                     cover = Image.open(io.BytesIO(covers[index])).convert("RGB")
-                    cover = ImageOps.fit(cover, (thumb_size, thumb_size), method=Image.Resampling.LANCZOS)
+                    cover = ImageOps.fit(cover, (thumb_size, thumb_size), method=Image.LANCZOS)
                 except Exception:
                     cover = None
             if cover is None:
