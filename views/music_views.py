@@ -278,11 +278,20 @@ class PreviewButton(ui.Button):
                         if response.content_length and response.content_length > 10 * 1024 * 1024:
                             failed_sources.append(f"{provider}:too-large")
                             continue
-                        candidate_data = await response.content.read(10 * 1024 * 1024 + 1)
-                        if not candidate_data or len(candidate_data) > 10 * 1024 * 1024:
-                            failed_sources.append(f"{provider}:invalid-size")
+                        candidate_data = bytearray()
+                        too_large = False
+                        async for chunk in response.content.iter_chunked(64 * 1024):
+                            candidate_data.extend(chunk)
+                            if len(candidate_data) > 10 * 1024 * 1024:
+                                too_large = True
+                                break
+                        if too_large:
+                            failed_sources.append(f"{provider}:too-large")
                             continue
-                        data = candidate_data
+                        if not candidate_data:
+                            failed_sources.append(f"{provider}:empty")
+                            continue
+                        data = bytes(candidate_data)
                         break
                 except Exception as exc:
                     failed_sources.append(f"{provider}:{type(exc).__name__}")
