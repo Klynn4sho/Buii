@@ -29,7 +29,7 @@ from core import database
 from core.config import RATING_WINDOW_HOURS, SPOTIFY_PLAYLIST_ID
 from core.components import SimpleLayout, footer_line, notice
 from core.helpers import create_music_card, format_elapsed
-from core.music_utils import fetch_canonical_preview, fetch_deezer_audio_features, fetch_lyrics, remove_from_spotify
+from core.music_utils import fetch_canonical_preview, fetch_deezer_audio_features, fetch_lyrics, remove_from_spotify, search_itunes
 
 
 def _track_text(title: str, artist: str, preview_url: str = None, url: str = None,
@@ -184,41 +184,122 @@ class PreviewButton(ui.Button):
         self.song_id = song_id
 
     async def callback(self, interaction: discord.Interaction):
+        claimed = False
+        preview_sent = False
         try:
             song = await database.get_song(self.guild_id, self.song_id)
-            preview_url = song.get("preview_url") if song else None
-            if not preview_url:
+            if not song:
                 await interaction.response.send_message(
-                    view=notice("❌ No audio preview is available for this track."),
+                    view=notice("❌ This song is no longer available."),
+                    ephemeral=True,
+                )
+                return
+
+            session = getattr(interaction.client, "http_session", None)
+            if session is None:
+                await interaction.response.send_message(
+                    view=notice("❌ Audio previews are temporarily unavailable."),
                     ephemeral=True,
                 )
                 return
 
             await interaction.response.send_message(
-                view=notice("⏳ Sending audio preview…"),
+                view=notice("⏳ Looking for an available audio preview…"),
                 ephemeral=True,
             )
 
-            session = getattr(interaction.client, "http_session", None)
-            if session is None:
-                raise RuntimeError("HTTP session is unavailable")
+            candidates = []
+            saved_url = song.get("preview_url")
+            if saved_url:
+                candidates.append(("saved", saved_url))
 
-            canonical_preview_url = await fetch_canonical_preview(
+            # Some providers expose a URL that expires, is region-locked, or
+            # returns 403 from the bot host. Try independent sources as fallbacks.
+            canonical_url = await fetch_canonical_preview(
                 session,
-                song.get("url") if song else None,
-                song.get("title") if song else None,
-                song.get("artist") if song else None,
+                song.get("url"),
+                song.get("title"),
+                song.get("artist"),
             )
-            if canonical_preview_url:
-                preview_url = canonical_preview_url
+            if canonical_url:
+                candidates.append(("Deezer", canonical_url))
 
-            async with session.get(preview_url) as response:
-                if response.status != 200:
-                    raise RuntimeError(f"preview download returned HTTP {response.status}")
-                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-                if content_type in {"text/html", "application/json", "text/plain"}:
-                    raise RuntimeError(f"preview URL returned {content_type}, not audio")
-                data = await response.read()
+            query = " ".join(part for part in (
+                song.get("artist"), song.get("title")
+            ) if part)
+            if query:
+                itunes = await search_itunes(session, query)
+                if itunes and itunes[4]:
+                    def normalized(value):
+                        return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
+
+                    expected_title = normalized(song.get("title"))
+                    candidate_title = normalized(itunes[0])
+                    expected_artist = normalized(song.get("artist"))
+                    candidate_artist = normalized(itunes[1])
+                    title_matches = (
+                        expected_title == candidate_title
+                        or (len(expected_title) >= 6 and expected_title in candidate_title)
+                        or (len(candidate_title) >= 6 and candidate_title in expected_title)
+                    )
+                    artist_matches = (
+                        not expected_artist or not candidate_artist
+                        or expected_artist == candidate_artist
+                        or expected_artist in candidate_artist
+                        or candidate_artist in expected_artist
+                    )
+                    if title_matches and artist_matches:
+                        candidates.append(("iTunes", itunes[4]))
+
+            unique_candidates = []
+            seen_urls = set()
+            for provider, candidate_url in candidates:
+                if candidate_url and candidate_url not in seen_urls:
+                    seen_urls.add(candidate_url)
+                    unique_candidates.append((provider, candidate_url))
+
+            data = None
+            content_type = ""
+            failed_sources = []
+            for provider, candidate_url in unique_candidates:
+                try:
+                    async with session.get(candidate_url, timeout=12) as response:
+                        if response.status != 200:
+                            failed_sources.append(f"{provider}:HTTP {response.status}")
+                            logger.warning(
+                                "[music] preview source rejected request guild=%s song=%s provider=%s status=%s",
+                                self.guild_id, self.song_id, provider, response.status,
+                            )
+                            continue
+                        content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                        if content_type in {"text/html", "application/json", "text/plain"}:
+                            failed_sources.append(f"{provider}:not-audio")
+                            continue
+                        if response.content_length and response.content_length > 10 * 1024 * 1024:
+                            failed_sources.append(f"{provider}:too-large")
+                            continue
+                        candidate_data = await response.content.read(10 * 1024 * 1024 + 1)
+                        if not candidate_data or len(candidate_data) > 10 * 1024 * 1024:
+                            failed_sources.append(f"{provider}:invalid-size")
+                            continue
+                        data = candidate_data
+                        break
+                except Exception as exc:
+                    failed_sources.append(f"{provider}:{type(exc).__name__}")
+                    logger.debug(
+                        "[music] preview source failed guild=%s song=%s provider=%s",
+                        self.guild_id, self.song_id, provider, exc_info=True,
+                    )
+
+            if data is None:
+                logger.info(
+                    "[music] no playable preview guild=%s song=%s sources=%s",
+                    self.guild_id, self.song_id, ",".join(failed_sources) or "none",
+                )
+                await interaction.edit_original_response(
+                    view=notice("❌ This track's preview is unavailable from the audio providers right now."),
+                )
+                return
 
             extension = {
                 "audio/mpeg": "mp3",
@@ -231,39 +312,20 @@ class PreviewButton(ui.Button):
                 "audio/wav": "wav",
             }.get(content_type, "mp3")
 
-            if len(data) > 10 * 1024 * 1024:
-                await interaction.followup.send(
-                    view=notice("❌ That preview is too large to send."),
-                    ephemeral=True,
-                )
-                return
-            if not data:
-                raise RuntimeError("preview download was empty")
-
             if not await database.claim_preview(self.guild_id, self.song_id):
-                self.disabled = True
-                if interaction.message is not None and self.view is not None:
-                    await interaction.message.edit(view=self.view)
                 await interaction.followup.send(
                     view=notice("⚠️ This preview has already been used."),
                     ephemeral=True,
                 )
                 return
-
-            self.disabled = True
-            if interaction.message is not None and self.view is not None:
-                await interaction.message.edit(view=self.view)
+            claimed = True
 
             safe_title = re.sub(r"[^A-Za-z0-9._-]+", "-", song.get("title") or "preview")
             safe_title = safe_title.strip("-._")[:60] or "preview"
             fallback_name = f"{safe_title}-{song['song_number']}.{extension}"
 
-            # Discord's voice-message flag is not exposed by discord.py's
-            # high-level send() helper, so use the REST upload flow when the
-            # runtime has the optional FFmpeg dependency and bot token.
             token = getattr(getattr(interaction.client, "http", None), "token", None)
             channel_id = getattr(interaction, "channel_id", None)
-            voice_error = None
             if token and channel_id:
                 try:
                     voice_data, duration, waveform = await asyncio.to_thread(
@@ -274,22 +336,55 @@ class PreviewButton(ui.Button):
                         session, token, channel_id, voice_name,
                         voice_data, duration, waveform,
                     )
-                    await interaction.edit_original_response(
-                        view=notice("✅ Sent as a voice message."),
-                    )
+                    preview_sent = True
+                    self.disabled = True
+                    if interaction.message is not None and self.view is not None:
+                        try:
+                            await interaction.message.edit(view=self.view)
+                        except Exception:
+                            logger.debug("Could not disable used preview button", exc_info=True)
+                    try:
+                        await interaction.edit_original_response(
+                            view=notice("✅ Sent as a voice message."),
+                        )
+                    except Exception:
+                        logger.debug("Could not update preview status", exc_info=True)
                     return
                 except Exception as exc:
-                    voice_error = exc
-                    logger.warning("[music] voice-message send unavailable; using attachment fallback: %s", exc)
+                    logger.warning(
+                        "[music] voice-message send unavailable; using attachment fallback guild=%s song=%s: %s",
+                        self.guild_id, self.song_id, exc,
+                    )
 
             await interaction.followup.send(
                 file=discord.File(io.BytesIO(data), filename=fallback_name),
             )
-            await interaction.edit_original_response(
-                view=notice("✅ Preview sent."),
-            )
+            preview_sent = True
+            self.disabled = True
+            if interaction.message is not None and self.view is not None:
+                try:
+                    await interaction.message.edit(view=self.view)
+                except Exception:
+                    logger.debug("Could not disable used preview button", exc_info=True)
+            try:
+                await interaction.edit_original_response(
+                    view=notice("✅ Preview sent."),
+                )
+            except Exception:
+                logger.debug("Could not update preview status", exc_info=True)
         except Exception:
-            logger.exception("[music] operation failed")
+            logger.exception(
+                "[music] preview delivery failed guild=%s song=%s",
+                self.guild_id, self.song_id,
+            )
+            if claimed and not preview_sent:
+                try:
+                    await database.release_preview(self.guild_id, self.song_id)
+                except Exception:
+                    logger.exception(
+                        "[music] failed to release preview claim guild=%s song=%s",
+                        self.guild_id, self.song_id,
+                    )
             try:
                 if interaction.response.is_done():
                     await interaction.edit_original_response(
@@ -302,8 +397,6 @@ class PreviewButton(ui.Button):
                     )
             except Exception:
                 logger.debug("Non-fatal exception suppressed", exc_info=True)
-
-
 
 
 
