@@ -2353,6 +2353,26 @@ async def claim_preview(guild_id: int, song_id: int) -> bool:
     return await asyncio.to_thread(_raw_claim_preview, guild_id, song_id)
 
 
+def _raw_release_preview(guild_id, song_id):
+    conn = get_db_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE songs
+            SET preview_used = 0
+            WHERE guild_id = %s AND id = %s;
+        """, (guild_id, song_id))
+        conn.commit()
+        cursor.close()
+    finally:
+        release_db_conn(conn)
+
+
+async def release_preview(guild_id: int, song_id: int):
+    """Allow another attempt when audio was fetched but could not be sent."""
+    await asyncio.to_thread(_raw_release_preview, guild_id, song_id)
+
+
 
 def _raw_get_recent_songs(limit):
     conn = get_db_conn()
