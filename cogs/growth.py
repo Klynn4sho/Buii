@@ -282,6 +282,8 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
             return False
         content = self._message_text(config.get("content"), member)
         mode = (config.get("mode") or "text").casefold()
+        if event == "welcome" and mode != "text":
+            return False
         if mode == "embed" and content.startswith("{embed:") and content.endswith("}"):
             embed_name = content[7:-1].strip()
             custom = await database.async_get_custom_embed(member.guild.id, embed_name)
@@ -338,9 +340,13 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 return
             existing = await database.async_get_server_message(ctx.guild.id, event)
             if existing:
+                saved_mode = "text" if event == "welcome" else existing["mode"]
+                saved_content = existing.get("content")
+                if event == "welcome" and existing["mode"] != "text":
+                    saved_content = "{user.mention} joined {server}."
                 await database.async_set_server_message(
-                    ctx.guild.id, event, channel.id, existing["mode"],
-                    existing.get("content"), existing.get("title"),
+                    ctx.guild.id, event, channel.id, saved_mode,
+                    saved_content, existing.get("title"),
                     existing.get("color"), existing.get("footer"),
                     existing.get("components"),
                 )
@@ -353,9 +359,11 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
                 )
             await ctx.send(view=notice(f"{event.title()} channel set to {channel.mention}."), ephemeral=True)
             return
-        if mode not in {"text", "embed", "component"} or channel is None:
+        allowed_modes = {"text"} if event == "welcome" else {"text", "embed", "component"}
+        if mode not in allowed_modes or channel is None:
+            modes = "text" if event == "welcome" else "text|embed|component"
             await ctx.send(view=notice(
-                f"Use {event} channel #channel, {event} text|embed|component #channel content, or {event} off."
+                f"Use {event} channel #channel, {event} {modes} #channel content, or {event} off."
             ), ephemeral=bool(ctx.interaction))
             return
         parts = [part.strip() for part in payload.split("|")]
@@ -576,7 +584,7 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
-    @commands.hybrid_command(name="welcome", description="Configure a welcome message or set its channel.")
+    @commands.hybrid_command(name="welcome", description="Configure a plain-text welcome message or set its channel.")
     @has_mod_permission()
     async def welcome(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
         await self._configure_server_message(ctx, "welcome", mode, channel, payload)
@@ -585,20 +593,6 @@ class GrowthCog(commands.Cog, name="GrowthCog"):
     @has_mod_permission()
     async def leave(self, ctx: commands.Context, mode: str, channel: discord.TextChannel = None, *, payload: str = ""):
         await self._configure_server_message(ctx, "leave", mode, channel, payload)
-
-    @commands.hybrid_command(name="welcomeembed", aliases=["wembed"], description="Use a saved embed for the welcome message.")
-    @has_mod_permission()
-    @app_commands.autocomplete(embed_name=saved_embed_autocomplete)
-    async def welcomeembed(self, ctx: commands.Context, channel: discord.TextChannel, embed_name: str):
-        embed_name = embed_name.strip()
-        if not await database.async_get_custom_embed(ctx.guild.id, embed_name):
-            await ctx.send(view=notice(f"Saved embed {embed_name!r} was not found."), ephemeral=bool(ctx.interaction))
-            return
-        await database.async_set_server_message(
-            ctx.guild.id, "welcome", channel.id, "embed",
-            "{embed:" + embed_name + "}", None, "5865f2", None, None,
-        )
-        await ctx.send(view=notice(f"Welcome embed {embed_name} will be sent in {channel.mention}."), ephemeral=bool(ctx.interaction))
 
     @commands.hybrid_command(name="leaveembed", aliases=["lembed"], description="Use a saved embed for the leave message.")
     @has_mod_permission()

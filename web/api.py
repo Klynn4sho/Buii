@@ -586,7 +586,7 @@ def get_features(guild_id):
         if row:
             messages[event] = {
                 "channel_id": str(row["channel_id"]) if row.get("channel_id") else None,
-                "mode": row["mode"], "content": row["content"] or "",
+                "mode": row["mode"] if event == "leave" or row["mode"] in {"off", "text"} else "off", "content": row["content"] or "",
                 "title": row["title"] or "", "color": row["color"] or "5865f2",
                 "footer": row["footer"] or "",
             }
@@ -594,14 +594,8 @@ def get_features(guild_id):
             messages[event] = None
     booster = database._raw_get_booster_role_config(gid) or {}
     assignments = database._raw_get_booster_role_assignments(gid)
-    sticky_channels = {}
-    for slot in range(1, 6):
-        channel_id = database._raw_get_sticky_slot_channel(gid, slot)
-        if channel_id:
-            sticky_channels[str(slot)] = str(channel_id)
     return jsonify({
         "messages": messages,
-        "sticky_channels": sticky_channels,
         "booster": {
             "one_anchor_role_id": str(booster.get("one_anchor_role_id")) if booster.get("one_anchor_role_id") else None,
             "two_anchor_role_id": str(booster.get("two_anchor_role_id")) if booster.get("two_anchor_role_id") else None,
@@ -622,9 +616,6 @@ def patch_features(guild_id):
         for message in body.get("messages", {}).values():
             if isinstance(message, dict) and message.get("channel_id"):
                 requested_ids.append(("channel_id", message["channel_id"]))
-        for channel_id in body.get("sticky_channels", {}).values():
-            if channel_id:
-                requested_ids.append(("channel_id", channel_id))
         booster = body.get("booster") or {}
         for field in ("one_anchor_role_id", "two_anchor_role_id"):
             if booster.get(field):
@@ -646,8 +637,9 @@ def patch_features(guild_id):
             if mode == "off":
                 database._raw_clear_server_message(gid, event)
                 continue
-            if mode not in {"text", "embed", "component"}:
-                raise ValueError("Message mode must be text, embed, component, or off.")
+            allowed_modes = {"text"} if event == "welcome" else {"text", "embed", "component"}
+            if mode not in allowed_modes:
+                raise ValueError("Welcome messages only support plain text; leave messages support text, embed, component, or off.")
             database._raw_set_server_message(
                 gid, event,
                 _parse_optional_snowflake(message.get("channel_id"), "channel_id")
@@ -656,14 +648,6 @@ def patch_features(guild_id):
                 str(message.get("title", ""))[:256],
                 str(message.get("color", "5865f2")).lstrip("#")[:6],
                 str(message.get("footer", ""))[:256], None,
-            )
-
-        for slot, channel_id in (body.get("sticky_channels") or {}).items():
-            slot_number = int(slot)
-            if not 1 <= slot_number <= 5:
-                raise ValueError("Sticky slots must be between 1 and 5.")
-            database._raw_set_sticky_slot_channel(
-                gid, slot_number, _parse_optional_snowflake(channel_id, "channel_id")
             )
 
         if booster:

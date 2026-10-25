@@ -612,29 +612,12 @@ async function loadFeatures(guildId) {
         footer: value.footer || "",
       };
       const mode = document.getElementById("feature" + key + "Mode");
-      if (mode) mode.value = value.mode || "off";
+      if (mode) mode.value = key === "Welcome" && !["off", "text"].includes(value.mode) ? "off" : value.mode || "off";
       fill("feature" + key + "Channel", config.channels, value.channel_id);
     }
     fill("featureOneAnchor", config.roles, d.booster?.one_anchor_role_id);
     fill("featureTwoAnchor", config.roles, d.booster?.two_anchor_role_id);
-    const holder = document.getElementById("featureStickyChannels");
-    holder.replaceChildren();
-    for (let slot = 1; slot <= 5; slot++) {
-      const row = document.createElement("div");
-      row.className = "config-field";
-      const label = document.createElement("span");
-      label.textContent = "Slot " + slot;
-      const select = document.createElement("select");
-      select.id = "featureSticky" + slot;
-      select.dataset.slot = String(slot);
-      for (const channel of config.channels || []) {
-        const option = document.createElement("option");
-        option.value = channel.id; option.textContent = "#" + channel.name;
-        if (String(d.sticky_channels?.[String(slot)] || "") === String(channel.id)) option.selected = true;
-        row.append(label, select); select.appendChild(option);
-      }
-      holder.appendChild(row);
-    }
+
   } catch (e) { showLoadError(e); }
 }
 
@@ -1171,11 +1154,6 @@ document.getElementById("saveBoosterAnchors")?.addEventListener("click", () => {
     one_anchor_role_id: valueOrNull("featureOneAnchor"),
     two_anchor_role_id: valueOrNull("featureTwoAnchor"),
   }});
-});
-document.getElementById("saveStickyChannels")?.addEventListener("click", () => {
-  const sticky_channels = {};
-  for (let slot = 1; slot <= 5; slot++) sticky_channels[String(slot)] = valueOrNull("featureSticky" + slot);
-  saveFeatures({ sticky_channels });
 });
 
 document.querySelectorAll("[data-save-field]").forEach(button => {
